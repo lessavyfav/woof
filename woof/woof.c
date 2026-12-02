@@ -20,6 +20,19 @@
 #include "wf_fx.h"
 
 wf_fx wf_st;
+#ifdef OP1_HOST
+uint32_t host_cycles_two, host_cycles_one, host_cycles_mono;   /* the tests' stand-in for the cost (no CYCLES on the host) */
+static uint32_t wf_cycles(void) { return 0; }
+#define HOST_COST(c, k) ((c) = (k) == 1 ? host_cycles_two : (k) == 0 ? host_cycles_one : host_cycles_mono)
+#else
+static inline uint32_t wf_cycles(void) { uint32_t c; __asm__ volatile ("%0 = CYCLES;" : "=d"(c)); return c; }
+#define HOST_COST(c, k) ((void)0)
+#endif
+static void near_limit(int pos, uint32_t c, volatile uint8_t *flag)   /* WF_NEAR_N blocks in a row near kennel's limit */
+{
+    if (c > WF_NEAR) { if (++wf_st.near[pos] >= WF_NEAR_N) { *flag = 1; wf_st.near[pos] = 0; } }
+    else wf_st.near[pos] = 0;
+}
 static wf_state chain[4];                /* 0 synth, 1 drum, 2 the master's left, 3 its right */
 
 static void fx_init(int pos)
@@ -69,8 +82,33 @@ static void run(int pos, int16_t *l, int16_t *r, const int16_t *p)
         const int32_t fall = (wf_st.in_env * WF_ENV_REL) >> 15;
         wf_st.in_env = ip > fall ? ip : fall;
     }
-    wf_render(&chain[pos], &pp, l);
-    if (r) wf_render(&chain[3], &pp, r);
+    /* the master (0.12): two chains, one per side, in the one call kennel times (193,000 cycles a block, else it mutes
+     * Woof; Tim at 0.11: BARK and WHINE were muted). Those two, and any model this call has caught near that, run the
+     * drive once, on both sides' mix, and each side keeps its own dry sound, cuts, COMP and LEVEL */
+    if (wf_st.too_slow[pos][pp.model]) {
+        /* near the limit even so: this model passes the sound through as it came here (the header lights BYPASS),
+         * rather than kennel muting Woof and putting the filter in its place (0.14: on every position) */
+    } else if (r && (pp.model == WF_M_AMP || pp.model == WF_M_WHINE || wf_st.one_drive[pp.model])) {
+        int16_t mid[WF_BLOCK];
+        int32_t wet[WF_BLOCK];
+        const uint32_t c0 = wf_cycles();
+        for (int i = 0; i < WF_BLOCK; i++) mid[i] = (int16_t)((l[i] + r[i]) >> 1);
+        wf_render_x(&chain[pos], &pp, l, mid, wet, 0);
+        wf_render_x(&chain[3], &pp, r, 0, 0, wet);
+        uint32_t c = wf_cycles() - c0; HOST_COST(c, 0);
+        near_limit(pos, c, &wf_st.too_slow[pos][pp.model]);
+    } else if (r) {
+        const uint32_t c0 = wf_cycles();
+        wf_render(&chain[pos], &pp, l);
+        wf_render(&chain[3], &pp, r);
+        uint32_t c = wf_cycles() - c0; HOST_COST(c, 1);
+        near_limit(pos, c, &wf_st.one_drive[pp.model]);    /* from now on, one drive */
+    } else {                                            /* a synth or drum track: one chain, the same limit */
+        const uint32_t c0 = wf_cycles();
+        wf_render(&chain[pos], &pp, l);
+        uint32_t c = wf_cycles() - c0; HOST_COST(c, 2);
+        near_limit(pos, c, &wf_st.too_slow[pos][pp.model]);
+    }
     int32_t pk = 0;
     for (int i = 0; i < WF_BLOCK; i++) {
         int32_t a = l[i] < 0 ? -l[i] : l[i];

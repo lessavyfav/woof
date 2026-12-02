@@ -86,7 +86,7 @@ Shift works held, or tap it to keep the Shift row on until you tap it again.
 
 - **The order:** the model, then MIX against your dry sound, then LOW CUT, HIGH CUT, COMP and LEVEL on everything.
 - **The cuts mirror each other:** LOW CUT starts OFF on the left and turning right takes out more lows; HIGH CUT starts OFF on the right and turning left rolls the highs back.
-- **BYPASS** (orange's push) switches smoothly to your dry sound. It isn't saved with the sound.
+- **BYPASS** (orange's push) switches smoothly to your dry sound. It isn't saved with the sound. If the OP-1 ever runs short of time for Woof, it passes your sound through and lights BYPASS rather than stopping.
 - **On the master** Woof works in stereo, each side through its own Woof.
 
 ## More

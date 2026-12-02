@@ -136,7 +136,8 @@ def page():
 <li>Woof needs hundekraft 3.3.1 or newer.</li>
 <li>On the master it works in stereo, each side through its own Woof.</li>
 <li>DRIVE changes the grit, not the level, except on RUFF. Set the output with LEVEL.</li>
-<li>BYPASS isn't saved: a sound always loads with Woof on.</li></ul></section>"""
+<li>BYPASS isn't saved: a sound always loads with Woof on.</li>
+<li>If the OP-1 ever runs short of time for Woof, it passes your sound through and lights BYPASS rather than stopping.</li></ul></section>"""
     body = f"""
 <h3 id="woof" class="engine">Woof</h3>
 <p class="tagline">Overdrive, distortion and fuzz, from a little grit to howling woof madness.</p>

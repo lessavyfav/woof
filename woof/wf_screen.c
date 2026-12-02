@@ -130,7 +130,10 @@ static void bubble(void *r, int32_t tipx, int32_t tipy)
 #define DOG_B1 10923                                    /* DRIVE (Q15): growl to bark at a third, */
 #define DOG_B2 26214                                    /* bark to rage at 80 % (Tim: the extreme one) */
 #define DOG_BAND 1638                                   /* each hand-over spans 5 % either side */
-static uint8_t dog_lv, dog_rising, dog_ph, dog_id;
+#define DOG_GROWL_AT 2                                  /* mouth levels (0 .. 10) up to here: the growl; up to */
+#define DOG_BARK_AT 6                                   /* here the bark (or DRIVE's dog, if lower); above, DRIVE's dog */
+static uint8_t dog_lv, dog_rising, dog_ph, dog_id, dog_up;
+static int dog_moved = 10000;                           /* ms since the drawing last changed */
 static int8_t dog_tr_at = -1, dog_step_at;              /* the hand-over drawn (-1: none) and its step */
 static int dog_held = 10000, dog_tick;
 static int32_t dog_cx1;
@@ -169,10 +172,24 @@ static void dog_step(int dt, int32_t drive)             /* which dog, its mouth'
         u = (int)((drive - lo[id]) * 10 / (hi[id] - lo[id]));
         u = u < 0 ? 0 : u > 10 ? 10 : u;
     }
-    if (id != dog_id) { dog_id = (uint8_t)id; dog_ph = 0; }
+    const int8_t tr = dog_tr_at;
     const int32_t e = wf_st.in_env;
     int want = 0;
     while (want < DOG_LEVELS - 1 && e >= dog_at[want]) want++;
+    /* the drawing (0.13, Tim: "drive and amplitude work together"): DRIVE's dog when it's loud; quieter, the dogs below
+     * it, the growl when it's quiet, so as a note fades the rage shuts its mouth through the bark into the growl and
+     * opens again through the bark on the next hit, like lip-sync. One drawing a frame (DOG_FRAME), the first step of a
+     * rise at once */
+    int want_id = want <= DOG_GROWL_AT ? 0 : want <= DOG_BARK_AT ? 1 : 2;
+    if (want_id > id) want_id = id;
+    if (dog_moved < 10000) dog_moved += dt;
+    if (want_id != dog_id && (dog_moved >= DOG_FRAME || (want_id > dog_id && !dog_up))) {
+        dog_up = want_id > dog_id;
+        dog_id = (uint8_t)(dog_id + (dog_up ? 1 : -1));
+        dog_ph = 0; dog_moved = 0;
+    }
+    if (dog_id != id) dog_tr_at = -1;                   /* a hand-over's in-betweens only on DRIVE's own dog */
+    else dog_tr_at = tr;
     /* madder across its range: its mouth opening less at the start and more, never quite shut, at the end, so it
      * meets the next dog (Tim: a spectrum, not three) */
     want = want * (60 + 4 * u) / 100 + 3 * u / 10;
@@ -234,7 +251,7 @@ static void dog(void *r)
  * follows a peak that falls a sixteenth a frame, so it doesn't jump) */
 static int16_t s_in[WF_SCOPE], s_out[WF_SCOPE];
 static int32_t s_pk = 4096;
-static void scope(void *r)
+static void scope(void *r, int still)                   /* still: the effect is off, the scale stays (0.15) */
 {
     const unsigned wi = wf_st.sc_wi;
     for (int i = 0; i < WF_SCOPE; i++) { s_in[i] = wf_st.sc_in[(wi + i) & (WF_SCOPE - 1)]; s_out[i] = wf_st.sc_out[(wi + i) & (WF_SCOPE - 1)]; }
@@ -246,7 +263,7 @@ static void scope(void *r)
         if (a > pk) pk = a;
         if (b > pk) pk = b;
     }
-    s_pk = pk > s_pk ? pk : s_pk - (s_pk >> 4);
+    if (!still) s_pk = pk > s_pk ? pk : s_pk - (s_pk >> 4);
     if (s_pk < 1024) s_pk = 1024;
     const int32_t yc = OP1_Q10(SYC), h = OP1_Q10(SYH);
     const int p0 = px_of(OP1_Q10(SX0)), p1 = px_of(OP1_Q10(SX1)), wide = op1_gfx_heavy() ? 2 : 1;   /* a slow frame: 2 px */
@@ -432,13 +449,17 @@ static void screen_update(void *scr, int dt)
     const int model = wf_step(kn[0], WF_MODELS);
 
     ntext(r, S_TITLE, 8, 5, 12, 0, "woof", C_WHITE);
-    {   const int byp = op1_fx_page[pos][3] != 0;
+    {   const int byp = op1_fx_page[pos][3] != 0 || wf_st.too_slow[pos][model];   /* or passed through: too slow (0.12, 0.14) */
         ntext(r, S_BYP, 191, 6, 11, 0, byp ? "bypass" : "", C_ORANGE);
         ntext(r, S_BYP_D, 191, 6, 11, 0, byp ? "" : "bypass", D_ORANGE);
         ntext(r, S_LT, 275, 7, 11, 0, "<", D_LGREY);    /* a unit low: the font's sits a hair high */
         ntext(r, S_PUSH, 281, 6, 11, 0, "push", D_LGREY); }
 
-    dog_step(dt, kn[1]);                                /* DRIVE picks the dog */
+    /* the effect isn't running (switched off): no blocks, so the level stands still and Pippi would keep cycling frames
+     * under the veil (Tim at 0.14); Pippi holds still instead, on the last frame, until it runs again (0.15) */
+    if (wf_st.blocks[pos] == last_blocks) idle++; else idle = 0;
+    last_blocks = wf_st.blocks[pos];
+    if (idle <= 3) dog_step(dt, kn[1]);                 /* DRIVE picks the dog */
     {   int32_t tx = dogs[dog_id].tipx, ty = dogs[dog_id].tipy;   /* in a hand-over the tail's tip slides across */
         if (dog_tr_at >= 0) {
             const dog_t *a = &dogs[dog_tr_at], *b = &dogs[dog_tr_at + 1];
@@ -446,7 +467,7 @@ static void screen_update(void *scr, int dt)
             tx = a->tipx + (b->tipx - a->tipx) * k / (DOG_STEPS + 1); ty = a->tipy + (b->tipy - a->tipy) * k / (DOG_STEPS + 1);
         }
         bubble(r, tx, ty); }
-    scope(r);
+    scope(r, idle > 3);
     dog(r);
 
     char v[4][12];
@@ -465,8 +486,6 @@ static void screen_update(void *scr, int dt)
     box(r, OP1_Q10(7.5), BOX_Y0, OP1_Q10(312.5), BOX_Y1, OP1_Q10(2.5), C_LGREY);
 
     /* the effect isn't running (switched off): a veil and "fx off", as PLATE's */
-    if (wf_st.blocks[pos] == last_blocks) idle++; else idle = 0;
-    last_blocks = wf_st.blocks[pos];
     if (idle > 3) {
         sq_veil(r, 0, OP1_Q10(320), 0, OP1_Q10(160), C_VEIL);
         ntext(r, S_OFF, 160, 52, T_TITLE, 1, "fx off", C_WHITE);

@@ -25,7 +25,14 @@ typedef struct {
      * 50 ms; and the screen's: the mouth position it shows (0 .. DOG_LEVELS - 1) */
     volatile int32_t in_env;
     volatile uint8_t dog, dog_id;        /* dog_id (0.10): 0 growl, 1 bark, 2 rage, by DRIVE */
+    /* the time (0.12 the master, 0.14 every position): blocks in a row a render came near kennel's limit; on the master
+     * the models that did run the drive once for both sides from then on (until a restart), and a model near it even so
+     * (or, on a synth or drum track, at all) passes the sound through */
+    volatile uint8_t near[3], one_drive[WF_MODELS];
+    volatile uint8_t too_slow[3][WF_MODELS];   /* (0.14, every position) near it still: passed through as it came */
 } wf_fx;
+#define WF_NEAR 160000u                  /* cycles: 83 % of kennel's 193,000 a block for an FX (dispatcher.c BUDGET_FX) */
+#define WF_NEAR_N 4                      /* blocks in a row (kennel mutes after 64 over its limit) */
 #define WF_ENV_REL 31831                 /* in_env x this >> 15 a block: falls 1/e in 50 ms (0.7 .. 0.10: 100;
                                          * Tim at 0.11: some chatter is fine, less smoothing) */
 extern wf_fx wf_st;

@@ -25,7 +25,27 @@ static const uint8_t highcut_k[WF_HIGHCUTS] = { 53, 58, 61, 66, 69, 72, 74, 77, 
 
 static inline int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 /* a * b >> 15, a 32-bit, b Q15 (|b| <= 32768): two 16 x 16 products */
+/* a x b / 2^15, floored, exactly as (a >> 15) * b + (((a & 0x7fff) * b) >> 15), for any a and a b of 16 bits (every
+ * caller's: Q15 coefficients and gains). 0.12: in two 16 x 16 multiplies, one cycle each on the Blackfin, where the
+ * two 32-bit ones took several (Tim at 0.11: BARK and WHINE on the master ran over its time and were muted); a >> 15
+ * has 17 bits, so it goes in as its top 16 and its lowest bit is added back */
+#if defined(WF_OLD_MQ15)
 static inline int32_t mq15(int32_t a, int32_t b) { return (a >> 15) * b + (((a & 0x7fff) * b) >> 15); }
+#else
+#ifdef WF_CHECK_MQ
+extern void wf_mq_bad(int32_t b);
+#define MQ_CHECK(b) do { if ((b) < -32768 || (b) > 32767) wf_mq_bad(b); } while (0)
+#else
+#define MQ_CHECK(b) ((void)0)
+#endif
+static inline int32_t mq15(int32_t a, int32_t b)
+{
+    MQ_CHECK(b);
+    const int32_t hi = a >> 15;
+    const int32_t h = (int32_t)(int16_t)(hi >> 1) * (int16_t)b, l = (int32_t)(int16_t)(a & 0x7fff) * (int16_t)b;
+    return h * 2 + (-(hi & 1) & b) + (l >> 15);
+}
+#endif
 static inline int32_t lp1(int32_t *s, int32_t x, int32_t k) { *s += mq15((x << 8) - *s, k); return *s >> 8; }
 static inline int32_t lpv(int32_t *s, int32_t x, int32_t k) { *s += mq15(x - *s, k); return *s; }   /* Q12, no shift */
 /* a Chamberlin state-variable filter's band-pass (peak gain 1 / q), states Q23 */
@@ -155,23 +175,207 @@ static int32_t level_db(int32_t peak)                    /* 20 log10(peak / 3276
  * a whine builds at the modes until that stage saturates: like a speaker's breakup modes, fixed, and the one the playing
  * feeds most wins), then the wavefolder on the result (a folder in the loop would scatter the feedback rather than
  * build it: its slope flips sign at every fold) */
+#ifdef WF_WHINE_2X                                    /* 0.1 .. 0.13: the loop at 2x */
 #define WHINE_DELAY 8                                     /* 2x samples: 0.09 ms, so the modes alone set the pitches */
+#else
+#define WHINE_DELAY 4                                     /* 0.09 ms at 1x */
+#endif
 static const int16_t whine_g[3] = { 32767, 22938, 16384 };   /* the modes' levels: 1, 0.7, 0.5 */
-static inline int32_t whine(wf_state *s, int32_t v, const int32_t *f, int32_t fbc, int32_t fg, int32_t q)
+static inline int32_t whine(wf_state *s, int32_t v, const int32_t *f, int32_t fbc, int32_t fg, int32_t q, const int32_t *qg)
 {
     const int32_t tap = s->ring[(s->ri - WHINE_DELAY) & 511];
     int32_t bp = 0;
-    for (int k = 0; k < 3; k++) bp += mq15(mq15(svf(&s->fbl[k], &s->fbb[k], tap, f[k], q), q), whine_g[k]);   /* Q 5 .. 10 with DRIVE (7.2 at 75 %), unity peaks */
+    /* Q 5 .. 10 with DRIVE (7.2 at 75 %), unity peaks: each mode times q and its level, as one factor per block (qg,
+     * 0.12: one multiply a mode, where two in a row took a step more; the same to its last bit or so) */
+    for (int k = 0; k < 3; k++) bp += mq15(svf(&s->fbl[k], &s->fbb[k], tap, f[k], q), qg[k]);
     { const int32_t a = bp < 0 ? -bp : bp; if (a > s->fb_peak) s->fb_peak = a; }
     const int32_t y = shape(C_DIODE, v + mq15(clampi(bp, -32767, 32767), fbc), &s->a2);
     s->ring[s->ri] = (int16_t)clampi(y, -32767, 32767); s->ri = (s->ri + 1) & 511;
     return shape(C_FOLD, mq15(y, fg), &s->a1);
 }
 
-void wf_render(wf_state *s, const wf_params *p, int16_t *buf)
+/* the per-sample loop, a copy for each model (0.12: m a constant, so every "which model" test folds away and each
+ * model's loop keeps only its own work; Tim: squeeze every OP-1 plugin for efficiency) */
+typedef struct { int32_t t, gq, g1q, c_old, c_new, ge_old, ge_new, fb_old, fb_new, f_fb[3], f_res[2], qg[3]; const int16_t *wr; int32_t byp_to; } wf_blk;
+static inline __attribute__((always_inline)) int32_t wf_loop(wf_state *s, const wf_blk *bk, const int m, int16_t *buf,
+                                                              const int16_t *model_in, int32_t *wet_out, const int32_t *wet_in)
+{
+    const int c = curve_of[m];
+    const int32_t t = bk->t, gq = bk->gq, g1q = bk->g1q, c_old = bk->c_old, c_new = bk->c_new, ge_old = bk->ge_old, ge_new = bk->ge_new,
+                  fb_old = bk->fb_old, fb_new = bk->fb_new, byp_to = bk->byp_to;
+    const int32_t *f_fb = bk->f_fb, *f_res = bk->f_res;
+    const int16_t *wr = bk->wr;
+    int32_t peak = 0;
+    for (int n = 0; n < WF_BLOCK; n++) {
+        const int32_t x = buf[n];
+        /* (0.1 .. 0.4 had LOW CUT here, one pole into the drive: the drive grew the lows back, under 1 dB off at 40 Hz;
+         * Tim at 0.4: it does nothing. It's after the mix now, with HIGH CUT) */
+        /* the dry signal, delayed to the oversampler's 15 samples */
+        s->dry[s->dri] = s->dry[s->dri + 16] = (int16_t)clampi(x, -32767, 32767);
+        const int32_t dry = s->dry[s->dri + 1];      /* 15 back: the ring is 16 long */
+        s->dri = (s->dri + 1) & 15;
+        int32_t y;
+        if (wet_in) y = wet_in[n];                       /* the other side ran the drive */
+        else {
+        const int32_t xm = model_in ? model_in[n] : x;  /* what goes into the drive */
+        /* FAT and the model's pre-EQ */
+        int32_t w = xm;
+        if (s->fat) w += lp1(&s->fat_lp, xm, K(31));    /* + 6 dB under ~150 Hz */
+        switch (m) {
+        case WF_M_TAPE: {   /* pre-emphasis (+6 dB over 3.3 kHz: the highs hit the tape harder), the head bump at 100 Hz */
+            const int32_t hi = w - lp1(&s->pre_a, w, K(67));
+            w = w + hi + mq15(lp1(&s->pre_b, w, K(27)), 9830); break; }
+        case WF_M_TUBE: w = w - lp1(&s->pre_a, w, K(16)); break;                                       /* 40 Hz */
+        case WF_M_AMP: w = w - lp1(&s->pre_a, w, K(24));                                               /* 80 Hz, and the */
+            w += mq15(w - lp1(&s->pre_b, w, K(57)), 13107); break;                                     /* bright cap, +3 dB */
+        case WF_M_DIST: w = w - lp1(&s->pre_a, w, K(21)); break;                                       /* 60 Hz */
+        case WF_M_FUZZ: { const int32_t h = w - lp1(&s->pre_a, w, K(11)); w = h + mq15(lp1(&s->pre_b, h, K(31)), 26214); break; }   /* 25 Hz, +bass */
+        case WF_M_WHINE: w = w - lp1(&s->pre_a, w, K(29));                                              /* 120 Hz, and */
+            w += mq15(w - lp1(&s->pre_b, w, K(60)), 19661); break;                                     /* presence, +4 dB */
+        default: w = w - lp1(&s->pre_a, w, K(16));
+        }
+        /* the envelope (2 ms up, 150 ms down) for sag, bias and WHINE's gains */
+        {   const int32_t a = xm < 0 ? -xm : xm, e = s->env >> 8;
+            s->env += mq15((a << 8) - s->env, a > e ? K(24) : 5); }
+        const int32_t env = clampi(s->env >> 8, 0, 32767);
+        int32_t ge = gq, bias = 0;                       /* bias in the signal's own scale (x/4): it shifts the wave by a share of its level */
+        if (m == WF_M_TUBE) { ge = gq - mq15(gq, env >> 2); bias = (env * 3932) >> 17; }   /* sag; the operating point rides the level (+12 %) */
+        else if (m == WF_M_TAPE) ge = gq - mq15(gq, (env * 5) >> 5);
+        else if (m == WF_M_AMP) ge = gq - mq15(gq, env >> 2);                           /* the power stage sags */
+        else if (m == WF_M_FUZZ) bias = -((env * 9830) >> 17);                         /* starved (-30 %): it sputters as it fades */
+        else if (m == WF_M_WHINE) ge = ge_old + (((ge_new - ge_old) * n) >> 6);
+        else if (m == WF_M_BITE) {
+            /* BITE, at 1x: the gain into a 16-bit word (past 80 % DRIVE it wraps around), the dropped bits, then TONE's
+             * operator, on the four bits over the dropped ones (so DRIVE takes it from fizz to wreckage), between it and
+             * a grain of itself one grain back: AND (the grain's first sample: held, gated), XOR (the grain backwards:
+             * buzzing), OR (its last sample: bits forced on) */
+            int16_t a = (int16_t)((w * s->gain_q8) >> 8);
+            { const int32_t lo = a & s->bite_m, hi = a & s->bite_m2; a = (int16_t)(lo + (((hi - lo) * s->bite_f) >> 8)); }
+            s->ring[s->ri] = a;
+            const int cs = s->bite_c, back = s->ri - cs, zone = (t * 3) >> 15;
+            const int r = zone == 0 ? back & ~(cs - 1) : zone == 1 ? back ^ (cs - 1) : back | (cs - 1);
+            const int16_t b = s->ring[r & 511];
+            const int16_t om = s->bite_o, om2 = (int16_t)(om << 1);   /* the operator's bits, and one higher: faded too */
+            const int16_t o1 = zone == 0 ? (int16_t)(a & (b | ~om)) : zone == 1 ? (int16_t)(a ^ (b & om)) : (int16_t)(a | (b & om));
+            const int16_t o2 = zone == 0 ? (int16_t)(a & (b | ~om2)) : zone == 1 ? (int16_t)(a ^ (b & om2)) : (int16_t)(a | (b & om2));
+            const int32_t o = o1 + (((o2 - o1) * s->bite_f) >> 8);
+            w = a + mq15(o - a, t * 3 - (zone << 15));   /* how far into its zone TONE is: how much of the operator */
+            s->ri = (s->ri + 1) & 511;
+        }
+#ifndef WF_WHINE_2X
+        if (m == WF_M_WHINE) {   /* WHINE at 1x (0.14; Tim: it was too slow on a busy drum track): its loop once a
+                                  * sample, the modes tuned an octave up to match, its input 15 samples late so the
+                                  * drive stays with the dry sound as the oversampler's delay kept it */
+            s->wd[s->wdi] = s->wd[s->wdi + 16] = (int16_t)clampi(w >> 2, -32767, 32767);
+            const int32_t xd = s->wd[s->wdi + 1];
+            s->wdi = (s->wdi + 1) & 15;
+            const int32_t fbc = fb_old + (((fb_new - fb_old) * n) >> 6), fg = s->gain_q8 << 4;
+            y = whine(s, (xd * ge) >> 7, f_fb, fbc, fg, wr[0], bk->qg);
+        } else {
+#endif
+        /* up to 2x */
+        const int16_t xin = (int16_t)clampi(w >> 2, -32767, 32767);
+        s->up[s->ui] = s->up[s->ui + 16] = xin;
+        int32_t acc = 0;
+        for (int k = 0; k < 16; k++) acc += wf_hb[k] * s->up[s->ui + 16 - k];
+        const int32_t ua = clampi(acc >> 15, -32767, 32767), ub = s->up[s->ui + 16 - WF_HB_DELAY];
+        s->ui = (s->ui + 1) & 15;
+        /* the gain and the curve, twice */
+        int32_t ya, yb;
+        if (m == WF_M_BITE) { ya = ua << 2; yb = ub << 2; }                          /* already mangled */
+        else if (m == WF_M_WHINE) {
+            const int32_t fbc = fb_old + (((fb_new - fb_old) * n) >> 6);
+            const int32_t fg = s->gain_q8 << 4;          /* DRIVE: how far past the first fold, 1.2 .. 6 knees */
+            ya = whine(s, (ua * ge) >> 7, f_fb, fbc, fg, wr[0], bk->qg); yb = whine(s, (ub * ge) >> 7, f_fb, fbc, fg, wr[0], bk->qg);
+        } else {
+            int32_t va, vb;
+            if (m == WF_M_AMP) {                         /* stage 1, the coupling (160 Hz high-pass), stage 2 */
+                int32_t pa = shape(C_AMP1, (ua * g1q) >> 7, &s->a2); pa -= lp1(&s->is_lp, pa, K(40));
+                int32_t pb = shape(C_AMP1, (ub * g1q) >> 7, &s->a2); pb -= lp1(&s->is_lp, pb, K(40));
+                va = ((pa >> 2) * ge) >> 7; vb = ((pb >> 2) * ge) >> 7;
+            } else {
+                va = (clampi(ua + bias, -32767, 32767) * ge) >> 7; vb = (clampi(ub + bias, -32767, 32767) * ge) >> 7;
+                if (m == WF_M_DIST) { va = lpv(&s->gbw, va, s->k_gbw); vb = lpv(&s->gbw, vb, s->k_gbw); }   /* the op-amp runs out of bandwidth */
+            }
+            ya = shape(c, va, &s->a1); yb = shape(c, vb, &s->a1);
+        }
+        /* down to 1x: the odd phase through the 16 taps, the even one through the centre */
+        s->dn[s->di] = s->dn[s->di + 16] = (int16_t)clampi(yb, -32767, 32767);
+        acc = 0;
+        for (int k = 0; k < 16; k++) acc += wf_hb[k] * s->dn[s->di + 16 - k];
+        s->dn[48 + (s->di & 7)] = (int16_t)clampi(ya, -32767, 32767);
+        const int32_t centre = s->dn[48 + ((s->di + 1) & 7)];   /* the even output 7 pairs back */
+        s->di = (s->di + 1) & 15;
+        y = (acc >> 16) + (centre >> 1);
+#ifndef WF_WHINE_2X
+        }
+#endif
+        /* DC, the model's post-EQ and TONE */
+        y -= lp1(&s->dc_lp, y, K(2));
+        switch (m) {
+        case WF_M_TAPE: case WF_M_TUBE: {
+            if (m == WF_M_TAPE) y -= mq15(y - lp1(&s->post_a, y, K(67)), 9830);   /* de-emphasis, part way: +3 dB over 3.3 kHz is left */
+            else y = lp1(&s->post_a, y, K(73));                                     /* 5.5 kHz */
+            const int32_t lo = lp1(&s->tone_lp, y, K(53)), hi = y - lo;             /* tilt about 1 kHz */
+            y += mq15(hi - lo, t - 16384); break; }
+        case WF_M_AMP:      /* the speaker: a thump at 110 Hz (+4 dB), presence at 2.4 kHz (TONE: 0 .. +7 dB), two poles at 4 .. 8 kHz */
+            y += mq15(svf(&s->sv1_lp, &s->sv1_bp, y, SV(28), 16384), 9830);
+            y += mq15(svf(&s->sv2_lp, &s->sv2_bp, y, SV(63), 21845), (t * 26214) >> 15);
+            y = lp1(&s->post_a, y, s->k_roll); y = lp1(&s->post_b, y, s->k_roll); break;
+        case WF_M_DIST: y = lp1(&s->tone_lp, y, s->k_tone_lp); break;
+        case WF_M_FUZZ: {
+            const int32_t lo = lp1(&s->tone_lp, y, K(44)), hi = y - lp1(&s->tone_hp, y, K(54));   /* 450 Hz / 1.1 kHz */
+            y = lo + mq15(hi - lo, t); break; }
+        case WF_M_WHINE: {   /* the torn cone: past a sixth of its travel it rattles (noise riding the excursion, above 1 kHz)
+                             * and it won't push back as far; then TONE's resonance (peaks on the first two modes, rising
+                             * with DRIVE: it sweeps like a resonant filter, and where it peaks is where the loop whines);
+                             * then sizzle (+3.5 .. +6 dB over 2.5 kHz, with TONE) */
+            const int32_t ex = lp1(&s->post_a, y, K(29)), over = (ex < 0 ? -ex : ex) - 5000;
+            int32_t bz = 0;
+            if (over > 0) { s->rng = s->rng * 1664525u + 1013904223u; bz = (((int32_t)(s->rng >> 16) - 32768) * over) >> 16; }
+            y += bz - lp1(&s->post_b, bz, K(53));
+            if (y < -24000) y = -24000 + ((y + 24000) >> 3);
+            y -= lp1(&s->post_c, y, K(2));                                   /* the lopsided cone's DC */
+            y += mq15(svf(&s->sv1_lp, &s->sv1_bp, y, f_res[0], wr[1]), wr[2]);   /* Q 2.5 .. 5.5, +2 .. +13 dB with DRIVE (Q 3.8, +8.5 at 75 %) */
+            y += mq15(svf(&s->sv2_lp, &s->sv2_bp, y, f_res[1], wr[1]), wr[3]);   /* 0.65 of that in dB */
+            y += mq15(y - lp1(&s->tone_lp, y, K(64)), 16384 + (t >> 1)); break; }
+        default: break;
+        }
+        y = mq15(clampi(y, -1048576, 1048575), s->match_q13) << 2;   /* the level match, Q13 */
+        if (wet_out) wet_out[n] = y;
+        }
+        if (m == WF_M_WHINE) {   /* the input's own lows (under ~110 Hz, two poles), clean, back under it: its 120 Hz
+                                  * high-pass and the folder took them (after the match: the subs stay as they came in) */
+            const int32_t sub = lp1(&s->sub2, lp1(&s->sub1, dry, K(33)), K(33));
+#ifdef WF_CALIB
+            if (wf_calib_part == 2) y = 0;
+            if (wf_calib_part != 1)
+#endif
+            y += sub;
+        }
+        /* MIX, then (all after the drive, on dry and wet together) LOW CUT, HIGH CUT (two poles each, 12 dB/oct), COMP, OUTPUT */
+        int32_t o = dry + mq15(y - dry, s->mix_q15);
+        if (s->k_lc) { o -= lp1(&s->lc1, o, s->k_lc); o -= lp1(&s->lc2, o, s->k_lc); }
+        if (s->k_hc) { o = lp1(&s->hc1, o, s->k_hc); o = lp1(&s->hc2, o, s->k_hc); }
+        { const int32_t a = o < 0 ? -o : o; if (a > peak) peak = a; }
+        o = (o * (c_old + (((c_new - c_old) * n) >> 6))) >> 12;
+        o = (o * s->out_q12) >> 12;
+        /* bypass: 12 ms to the untouched input */
+        s->byp += s->byp < byp_to ? 8 : s->byp > byp_to ? -8 : 0;
+        if (s->byp) o += ((x - o) * s->byp) >> 12;
+        buf[n] = (int16_t)clampi(o, -32767, 32767);
+    }
+    return peak;
+}
+
+/* model_in: the drive's input, if not buf's own (the master's one drive for both sides, 0.12); wet_out: the drive's
+ * output, level matched, for the other side; wet_in: that, instead of running the drive here. The dry sound, the
+ * WHINE's subs, MIX, the cuts, COMP, LEVEL and BYPASS are always this side's own. */
+void wf_render(wf_state *s, const wf_params *p, int16_t *buf) { wf_render_x(s, p, buf, 0, 0, 0); }
+void wf_render_x(wf_state *s, const wf_params *p, int16_t *buf, const int16_t *model_in, int32_t *wet_out, const int32_t *wet_in)
 {
     wf_set(s, p);
-    const int m = s->model, c = curve_of[m];
+    const int m = s->model;
     const int32_t t = s->tone_q15;
     const int32_t gq = s->gain_q8 >> 2, g1q = s->gain1_q8 >> 2;   /* v = x/4 * g / 128 (Q12 knee) with the /4 headroom below */
     const int32_t c_old = s->cgain_q12;
@@ -210,148 +414,23 @@ void wf_render(wf_state *s, const wf_params *p, int16_t *buf)
          * usable, the low end good; 0.1 had 270 .. 2.2k, 0.2 104 .. 1600), in 1/2048 octaves (interpolated: it glides);
          * at 2x: index - 8 */
         const int32_t iq = (19 << 8) + ((t * 6249) >> 15);
+#ifdef WF_WHINE_2X
         f_fb[0] = svq(iq); f_fb[1] = svq(iq + (10 << 8)); f_fb[2] = svq(iq + (17 << 8));
+#else
+        f_fb[0] = svq(iq + (8 << 8)); f_fb[1] = svq(iq + (18 << 8)); f_fb[2] = svq(iq + (25 << 8));   /* at 1x (0.14) */
+#endif
         f_res[0] = svq(iq + (8 << 8)); f_res[1] = svq(iq + (18 << 8));   /* the same first two, at 1x, for TONE's resonance */
     }
-    const int byp_to = p->bypass ? 4096 : 0;
-    for (int n = 0; n < WF_BLOCK; n++) {
-        const int32_t x = buf[n];
-        /* (0.1 .. 0.4 had LOW CUT here, one pole into the drive: the drive grew the lows back, under 1 dB off at 40 Hz;
-         * Tim at 0.4: it does nothing. It's after the mix now, with HIGH CUT) */
-        /* the dry signal, delayed to the oversampler's 15 samples */
-        s->dry[s->dri] = s->dry[s->dri + 16] = (int16_t)clampi(x, -32767, 32767);
-        const int32_t dry = s->dry[s->dri + 1];      /* 15 back: the ring is 16 long */
-        s->dri = (s->dri + 1) & 15;
-        /* FAT and the model's pre-EQ */
-        int32_t w = x;
-        if (s->fat) w += lp1(&s->fat_lp, x, K(31));     /* + 6 dB under ~150 Hz */
-        switch (m) {
-        case WF_M_TAPE: {   /* pre-emphasis (+6 dB over 3.3 kHz: the highs hit the tape harder), the head bump at 100 Hz */
-            const int32_t hi = w - lp1(&s->pre_a, w, K(67));
-            w = w + hi + mq15(lp1(&s->pre_b, w, K(27)), 9830); break; }
-        case WF_M_TUBE: w = w - lp1(&s->pre_a, w, K(16)); break;                                       /* 40 Hz */
-        case WF_M_AMP: w = w - lp1(&s->pre_a, w, K(24));                                               /* 80 Hz, and the */
-            w += mq15(w - lp1(&s->pre_b, w, K(57)), 13107); break;                                     /* bright cap, +3 dB */
-        case WF_M_DIST: w = w - lp1(&s->pre_a, w, K(21)); break;                                       /* 60 Hz */
-        case WF_M_FUZZ: { const int32_t h = w - lp1(&s->pre_a, w, K(11)); w = h + mq15(lp1(&s->pre_b, h, K(31)), 26214); break; }   /* 25 Hz, +bass */
-        case WF_M_WHINE: w = w - lp1(&s->pre_a, w, K(29));                                              /* 120 Hz, and */
-            w += mq15(w - lp1(&s->pre_b, w, K(60)), 19661); break;                                     /* presence, +4 dB */
-        default: w = w - lp1(&s->pre_a, w, K(16));
-        }
-        /* the envelope (2 ms up, 150 ms down) for sag, bias and WHINE's gains */
-        {   const int32_t a = x < 0 ? -x : x, e = s->env >> 8;
-            s->env += mq15((a << 8) - s->env, a > e ? K(24) : 5); }
-        const int32_t env = clampi(s->env >> 8, 0, 32767);
-        int32_t ge = gq, bias = 0;                       /* bias in the signal's own scale (x/4): it shifts the wave by a share of its level */
-        if (m == WF_M_TUBE) { ge = gq - mq15(gq, env >> 2); bias = (env * 3932) >> 17; }   /* sag; the operating point rides the level (+12 %) */
-        else if (m == WF_M_TAPE) ge = gq - mq15(gq, (env * 5) >> 5);
-        else if (m == WF_M_AMP) ge = gq - mq15(gq, env >> 2);                           /* the power stage sags */
-        else if (m == WF_M_FUZZ) bias = -((env * 9830) >> 17);                         /* starved (-30 %): it sputters as it fades */
-        else if (m == WF_M_WHINE) ge = ge_old + (((ge_new - ge_old) * n) >> 6);
-        else if (m == WF_M_BITE) {
-            /* BITE, at 1x: the gain into a 16-bit word (past 80 % DRIVE it wraps around), the dropped bits, then TONE's
-             * operator, on the four bits over the dropped ones (so DRIVE takes it from fizz to wreckage), between it and
-             * a grain of itself one grain back: AND (the grain's first sample: held, gated), XOR (the grain backwards:
-             * buzzing), OR (its last sample: bits forced on) */
-            int16_t a = (int16_t)((w * s->gain_q8) >> 8);
-            { const int32_t lo = a & s->bite_m, hi = a & s->bite_m2; a = (int16_t)(lo + (((hi - lo) * s->bite_f) >> 8)); }
-            s->ring[s->ri] = a;
-            const int cs = s->bite_c, back = s->ri - cs, zone = (t * 3) >> 15;
-            const int r = zone == 0 ? back & ~(cs - 1) : zone == 1 ? back ^ (cs - 1) : back | (cs - 1);
-            const int16_t b = s->ring[r & 511];
-            const int16_t om = s->bite_o, om2 = (int16_t)(om << 1);   /* the operator's bits, and one higher: faded too */
-            const int16_t o1 = zone == 0 ? (int16_t)(a & (b | ~om)) : zone == 1 ? (int16_t)(a ^ (b & om)) : (int16_t)(a | (b & om));
-            const int16_t o2 = zone == 0 ? (int16_t)(a & (b | ~om2)) : zone == 1 ? (int16_t)(a ^ (b & om2)) : (int16_t)(a | (b & om2));
-            const int32_t o = o1 + (((o2 - o1) * s->bite_f) >> 8);
-            w = a + mq15(o - a, t * 3 - (zone << 15));   /* how far into its zone TONE is: how much of the operator */
-            s->ri = (s->ri + 1) & 511;
-        }
-        /* up to 2x */
-        const int16_t xin = (int16_t)clampi(w >> 2, -32767, 32767);
-        s->up[s->ui] = s->up[s->ui + 16] = xin;
-        int32_t acc = 0;
-        for (int k = 0; k < 16; k++) acc += wf_hb[k] * s->up[s->ui + 16 - k];
-        const int32_t ua = clampi(acc >> 15, -32767, 32767), ub = s->up[s->ui + 16 - WF_HB_DELAY];
-        s->ui = (s->ui + 1) & 15;
-        /* the gain and the curve, twice */
-        int32_t ya, yb;
-        if (m == WF_M_BITE) { ya = ua << 2; yb = ub << 2; }                          /* already mangled */
-        else if (m == WF_M_WHINE) {
-            const int32_t fbc = fb_old + (((fb_new - fb_old) * n) >> 6);
-            const int32_t fg = s->gain_q8 << 4;          /* DRIVE: how far past the first fold, 1.2 .. 6 knees */
-            ya = whine(s, (ua * ge) >> 7, f_fb, fbc, fg, wr[0]); yb = whine(s, (ub * ge) >> 7, f_fb, fbc, fg, wr[0]);
-        } else {
-            int32_t va, vb;
-            if (m == WF_M_AMP) {                         /* stage 1, the coupling (160 Hz high-pass), stage 2 */
-                int32_t pa = shape(C_AMP1, (ua * g1q) >> 7, &s->a2); pa -= lp1(&s->is_lp, pa, K(40));
-                int32_t pb = shape(C_AMP1, (ub * g1q) >> 7, &s->a2); pb -= lp1(&s->is_lp, pb, K(40));
-                va = ((pa >> 2) * ge) >> 7; vb = ((pb >> 2) * ge) >> 7;
-            } else {
-                va = (clampi(ua + bias, -32767, 32767) * ge) >> 7; vb = (clampi(ub + bias, -32767, 32767) * ge) >> 7;
-                if (m == WF_M_DIST) { va = lpv(&s->gbw, va, s->k_gbw); vb = lpv(&s->gbw, vb, s->k_gbw); }   /* the op-amp runs out of bandwidth */
-            }
-            ya = shape(c, va, &s->a1); yb = shape(c, vb, &s->a1);
-        }
-        /* down to 1x: the odd phase through the 16 taps, the even one through the centre */
-        s->dn[s->di] = s->dn[s->di + 16] = (int16_t)clampi(yb, -32767, 32767);
-        acc = 0;
-        for (int k = 0; k < 16; k++) acc += wf_hb[k] * s->dn[s->di + 16 - k];
-        s->dn[48 + (s->di & 7)] = (int16_t)clampi(ya, -32767, 32767);
-        const int32_t centre = s->dn[48 + ((s->di + 1) & 7)];   /* the even output 7 pairs back */
-        s->di = (s->di + 1) & 15;
-        int32_t y = (acc >> 16) + (centre >> 1);
-        /* DC, the model's post-EQ and TONE */
-        y -= lp1(&s->dc_lp, y, K(2));
-        switch (m) {
-        case WF_M_TAPE: case WF_M_TUBE: {
-            if (m == WF_M_TAPE) y -= mq15(y - lp1(&s->post_a, y, K(67)), 9830);   /* de-emphasis, part way: +3 dB over 3.3 kHz is left */
-            else y = lp1(&s->post_a, y, K(73));                                     /* 5.5 kHz */
-            const int32_t lo = lp1(&s->tone_lp, y, K(53)), hi = y - lo;             /* tilt about 1 kHz */
-            y += mq15(hi - lo, t - 16384); break; }
-        case WF_M_AMP:      /* the speaker: a thump at 110 Hz (+4 dB), presence at 2.4 kHz (TONE: 0 .. +7 dB), two poles at 4 .. 8 kHz */
-            y += mq15(svf(&s->sv1_lp, &s->sv1_bp, y, SV(28), 16384), 9830);
-            y += mq15(svf(&s->sv2_lp, &s->sv2_bp, y, SV(63), 21845), (t * 26214) >> 15);
-            y = lp1(&s->post_a, y, s->k_roll); y = lp1(&s->post_b, y, s->k_roll); break;
-        case WF_M_DIST: y = lp1(&s->tone_lp, y, s->k_tone_lp); break;
-        case WF_M_FUZZ: {
-            const int32_t lo = lp1(&s->tone_lp, y, K(44)), hi = y - lp1(&s->tone_hp, y, K(54));   /* 450 Hz / 1.1 kHz */
-            y = lo + mq15(hi - lo, t); break; }
-        case WF_M_WHINE: {   /* the torn cone: past a sixth of its travel it rattles (noise riding the excursion, above 1 kHz)
-                             * and it won't push back as far; then TONE's resonance (peaks on the first two modes, rising
-                             * with DRIVE: it sweeps like a resonant filter, and where it peaks is where the loop whines);
-                             * then sizzle (+3.5 .. +6 dB over 2.5 kHz, with TONE) */
-            const int32_t ex = lp1(&s->post_a, y, K(29)), over = (ex < 0 ? -ex : ex) - 5000;
-            int32_t bz = 0;
-            if (over > 0) { s->rng = s->rng * 1664525u + 1013904223u; bz = (((int32_t)(s->rng >> 16) - 32768) * over) >> 16; }
-            y += bz - lp1(&s->post_b, bz, K(53));
-            if (y < -24000) y = -24000 + ((y + 24000) >> 3);
-            y -= lp1(&s->post_c, y, K(2));                                   /* the lopsided cone's DC */
-            y += mq15(svf(&s->sv1_lp, &s->sv1_bp, y, f_res[0], wr[1]), wr[2]);   /* Q 2.5 .. 5.5, +2 .. +13 dB with DRIVE (Q 3.8, +8.5 at 75 %) */
-            y += mq15(svf(&s->sv2_lp, &s->sv2_bp, y, f_res[1], wr[1]), wr[3]);   /* 0.65 of that in dB */
-            y += mq15(y - lp1(&s->tone_lp, y, K(64)), 16384 + (t >> 1)); break; }
-        default: break;
-        }
-        y = mq15(clampi(y, -1048576, 1048575), s->match_q13) << 2;   /* the level match, Q13 */
-        if (m == WF_M_WHINE) {   /* the input's own lows (under ~110 Hz, two poles), clean, back under it: its 120 Hz
-                                  * high-pass and the folder took them (after the match: the subs stay as they came in) */
-            const int32_t sub = lp1(&s->sub2, lp1(&s->sub1, dry, K(33)), K(33));
-#ifdef WF_CALIB
-            if (wf_calib_part == 2) y = 0;
-            if (wf_calib_part != 1)
-#endif
-            y += sub;
-        }
-        /* MIX, then (all after the drive, on dry and wet together) LOW CUT, HIGH CUT (two poles each, 12 dB/oct), COMP, OUTPUT */
-        int32_t o = dry + mq15(y - dry, s->mix_q15);
-        if (s->k_lc) { o -= lp1(&s->lc1, o, s->k_lc); o -= lp1(&s->lc2, o, s->k_lc); }
-        if (s->k_hc) { o = lp1(&s->hc1, o, s->k_hc); o = lp1(&s->hc2, o, s->k_hc); }
-        { const int32_t a = o < 0 ? -o : o; if (a > peak) peak = a; }
-        o = (o * (c_old + (((c_new - c_old) * n) >> 6))) >> 12;
-        o = (o * s->out_q12) >> 12;
-        /* bypass: 12 ms to the untouched input */
-        s->byp += s->byp < byp_to ? 8 : s->byp > byp_to ? -8 : 0;
-        if (s->byp) o += ((x - o) * s->byp) >> 12;
-        buf[n] = (int16_t)clampi(o, -32767, 32767);
+    wf_blk bk = { t, gq, g1q, c_old, c_new, ge_old, ge_new, fb_old, fb_new, { f_fb[0], f_fb[1], f_fb[2] }, { f_res[0], f_res[1] },
+                  { mq15(wr[0], whine_g[0]), mq15(wr[0], whine_g[1]), mq15(wr[0], whine_g[2]) }, wr, p->bypass ? 4096 : 0 };
+    switch (m) {
+    case 0: peak = wf_loop(s, &bk, 0, buf, model_in, wet_out, wet_in); break;
+    case 1: peak = wf_loop(s, &bk, 1, buf, model_in, wet_out, wet_in); break;
+    case 2: peak = wf_loop(s, &bk, 2, buf, model_in, wet_out, wet_in); break;
+    case 3: peak = wf_loop(s, &bk, 3, buf, model_in, wet_out, wet_in); break;
+    case 4: peak = wf_loop(s, &bk, 4, buf, model_in, wet_out, wet_in); break;
+    case 5: peak = wf_loop(s, &bk, 5, buf, model_in, wet_out, wet_in); break;
+    default: peak = wf_loop(s, &bk, 6, buf, model_in, wet_out, wet_in); break;
     }
     s->cgain_q12 = c_new; s->whine_ge = ge_new; s->fb_c = fb_new;
     {   const int32_t l = level_db(peak);                /* attack in a couple of blocks, release ~90 ms */

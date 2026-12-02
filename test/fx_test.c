@@ -95,6 +95,47 @@ int main(void)
     { int same = 1, quiet = 1; for (int i = 0; i < 400 * 64; i++) { same &= ml[i] == out[i]; quiet &= outr[i] > -40 && outr[i] < 40; }
       CHECK(same, "master left differs from mono"); CHECK(quiet, "master right not silent with a silent input"); }
 
+    /* the master's time (0.12): BARK and WHINE run the drive once, on both sides' mix, so the silent right side gets
+     * the left's drive too and the two come out alike (MIX 100 %); a model whose two chains come near kennel's limit
+     * (the host's stand-in: host_cycles_two / _one) does the same from then on; one that stays clear keeps two; and a
+     * model whose one drive is still near it passes the master through as it came */
+    {   extern uint32_t host_cycles_two, host_cycles_one;
+        static int16_t ol[NS], orr[NS];
+        static const int mdl[5] = { 2, 5, 3, 4, 1 };
+        static const uint32_t two[5] = { 0, 0, 170000, 100000, 170000 }, one[5] = { 0, 0, 0, 0, 170000 };
+        for (int k = 0; k < 5; k++) {
+            host_cycles_two = two[k]; host_cycles_one = one[k];
+            FX_woof.mono.init(2); words(2, mdl[k], .6, .5, 1, 0, WF_HC_OFF, 0, 24, 0); run(2, 0, 400, ol, orr, 0);
+            double el = 0, er = 0, ed = 0, edry = 0;
+            for (int i = 100 * 64; i < 400 * 64; i++) {
+                el += (double)ol[i] * ol[i]; er += (double)orr[i] * orr[i]; ed += (double)(ol[i] - orr[i]) * (ol[i] - orr[i]);
+                edry += (double)(ol[i] - dry[i]) * (ol[i] - dry[i]);
+            }
+            if (k < 3) CHECK(er > el * 0.5 && (mdl[k] == 5 || ed < el * 0.01),   /* WHINE: its clean lows stay each side's own */
+                             "%s on the master: not one drive for both sides (right %.3f of left, apart %.4f)", nm[mdl[k]], er / el, ed / el);
+            if (k == 2) CHECK(wf_st.one_drive[3] && !wf_st.too_slow[2][3], "SNARL near the limit didn't go to one drive");
+            if (k == 3) CHECK(er < el * 1e-6 && !wf_st.one_drive[4], "HOWL on the master: one drive though it stayed clear of the limit");
+            if (k == 4) CHECK(wf_st.too_slow[2][1] && edry < el * 1e-6 && er < el * 1e-6, "GROWL still near the limit on one drive: not passed through (%.4f)", edry / el);
+        }
+        if (1) { words(2, 1, .6, .5, 1, 0, WF_HC_OFF, 0, 24, 0); host_fx_pos = 2; frame(); screen_texts(); host_fx_pos = 0;
+                 CHECK(strstr(texts, "woof|bypass|") != 0, "passed through, BYPASS isn't lit (%s)", texts); }
+        host_cycles_two = host_cycles_one = 0; wf_st.one_drive[3] = wf_st.one_drive[1] = wf_st.too_slow[2][1] = 0;
+        /* a synth or drum track (0.14): one chain near the limit passes the sound through, lit as BYPASS; one clear of it doesn't */
+        {   extern uint32_t host_cycles_mono;
+            for (int k = 0; k < 2; k++) {
+                host_cycles_mono = k ? 170000 : 100000;
+                FX_woof.mono.init(1); words(1, 5, .6, .5, 1, 0, WF_HC_OFF, 0, 24, 0); run(1, 0, 400, ol, 0, 0);
+                double ed2 = 0, el2 = 0;
+                for (int i = 100 * 64; i < 400 * 64; i++) { ed2 += (double)(ol[i] - dry[i]) * (ol[i] - dry[i]); el2 += (double)dry[i] * dry[i]; }
+                if (k) CHECK(wf_st.too_slow[1][5] && ed2 < el2 * 1e-9, "WHINE on the drums near the limit: not passed through (%.4f)", ed2 / el2);
+                else CHECK(!wf_st.too_slow[1][5] && ed2 > el2 * 1e-3, "WHINE on the drums clear of the limit: passed through");
+            }
+            host_fx_pos = 1; frame(); screen_texts(); host_fx_pos = 0;
+            CHECK(strstr(texts, "woof|bypass|") != 0, "drums passed through, BYPASS isn't lit (%s)", texts);
+            host_cycles_mono = 0; wf_st.too_slow[1][5] = 0;
+        }
+    }
+
     /* BYPASS (orange's latch flag): 12 ms later the output is the input, sample for sample; and back. Green's flag does nothing */
     FX_woof.mono.init(0); words(0, 3, .9, .5, 1, 0, WF_HC_OFF, 0, 24, 0); op1_fx_page[0][1] = 1; run(0, 0, 200, out, 0, 0); op1_fx_page[0][1] = 0;
     { int diff = 0; for (int i = 100 * 64; i < 200 * 64; i++) diff += out[i] != dry[i]; CHECK(diff > 1000, "green's flag bypassed"); }
@@ -283,6 +324,43 @@ int main(void)
             }
             for (int i = 0; i < 23; i++) free(seenf[i]);
             CHECK(distinct >= 10, "hand-over: only %d different frames through it", distinct); }
+        /* lip-sync (0.13): DRIVE's dog when it's loud, the dogs below it as it fades, the growl when it's quiet, one
+         * drawing a frame: from the rage, a fade passes the bark for a frame before the growl, and a hit goes back up
+         * through it; at bark DRIVE only growl and bark; at growl DRIVE only the growl */
+        {   words(0, 2, .9, .5, 1, 0, WF_HC_OFF, 0, 24, 0);
+            HIT(30 * frame_every); CHECK(wf_st.dog_id == 2, "lip-sync: loud at rage DRIVE isn't the rage (%d)", wf_st.dog_id);
+            int seq[4] = { 2, -1, -1, -1 }, ns = 1, frames_on_bark = 0, k;
+            for (k = 0; k < 200 && wf_st.dog_id; k++) {
+                FEED(frame_every, 0);
+                if (wf_st.dog_id != seq[ns - 1] && ns < 4) seq[ns++] = wf_st.dog_id;
+                if (wf_st.dog_id == 1) frames_on_bark++;
+            }
+            CHECK(ns == 3 && seq[1] == 1 && seq[2] == 0 && frames_on_bark >= 6 && frames_on_bark <= 8,
+                  "lip-sync: the fade from the rage isn't rage, a frame of bark, growl (%d %d %d, bark for %d frames)", seq[0], seq[1], seq[2], frames_on_bark);
+            HIT(1); CHECK(wf_st.dog_id == 1, "lip-sync: a hit doesn't go up through the bark at once (%d)", wf_st.dog_id);
+            HIT(3 * frame_every); CHECK(wf_st.dog_id == 1, "lip-sync: the bark didn't hold its frame (%d)", wf_st.dog_id);
+            HIT(5 * frame_every); CHECK(wf_st.dog_id == 2, "lip-sync: the hit doesn't reach the rage on the next frame (%d)", wf_st.dog_id);
+            words(0, 2, .6, .5, 1, 0, WF_HC_OFF, 0, 24, 0);
+            int seen[3] = { 0 };
+            for (int r2 = 0; r2 < 3; r2++) { HIT(20 * frame_every); seen[wf_st.dog_id]++; FEED(40 * frame_every, 0); seen[wf_st.dog_id]++; }
+            CHECK(seen[1] == 3 && seen[0] == 3 && !seen[2], "lip-sync at bark DRIVE: loud %d bark, quiet %d growl, %d rage", seen[1], seen[0], seen[2]);
+            words(0, 2, .2, .5, 1, 0, WF_HC_OFF, 0, 24, 0);
+            int other = 0;
+            for (int r2 = 0; r2 < 3; r2++) { HIT(20 * frame_every); other += wf_st.dog_id != 0; FEED(20 * frame_every, 0); other += wf_st.dog_id != 0; }
+            CHECK(!other, "lip-sync at growl DRIVE: %d frames not the growl", other);
+        }
+        /* switched off (0.15): no blocks; Pippi holds still under the veil (0.14 kept cycling frames: Tim) */
+        {   words(0, 2, .9, .5, 1, 0, WF_HC_OFF, 0, 24, 0);
+            HIT(30 * frame_every);                      /* the rage, loud, its frames cycling */
+            char *f1 = 0, *f2 = 0; size_t l1 = 0, l2 = 0;
+            for (int k = 0; k < 6; k++) frame();        /* the effect off: frames, no blocks */
+            host_out = open_memstream(&f1, &l1); frame(); fclose(host_out);
+            for (int k = 0; k < 20; k++) frame();
+            host_out = open_memstream(&f2, &l2); frame(); fclose(host_out); host_out = 0;
+            CHECK(f1 && f2 && !strcmp(f1, f2) && strstr(f1, "fx off"), "off: Pippi still moves under the veil");
+            free(f1); free(f2);
+            HIT(16 * frame_every); CHECK(wf_st.dog_id == 2, "off then on again: not back to the rage (%d)", wf_st.dog_id);
+        }
         #undef FEED
         #undef HIT
     }

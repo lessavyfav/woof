@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.15 (2026-12-02)
+
+- With the effect switched off, the screen holds still: Pippi and the waveform's scale stopped cycling (Tim: the dog kept moving a bit under FX OFF).
+- The manual and README say what happens if the OP-1 runs short of time (Woof passes the sound through, BYPASS lit); their screens redrawn.
+
+## 0.14 (2026-12-02)
+
+- WHINE is about a third lighter: its feedback loop runs once a sample (it ran twice, at 2x), its modes tuned to the same pitches, its input delayed to stay with the dry sound, its level re-matched (Tim: 0.13's WHINE was muted on a busy drum track; he approved the sound from clips). A little less fizz over 4.5 kHz, more grit on high notes.
+- The safety net on every track: a model that comes near the OP-1's limit passes the sound through (BYPASS lights) instead of being muted.
+
+## 0.13 (2026-12-02)
+
+- Pippi lip-syncs (Tim): DRIVE picks the top dog, the one you see when it's loud; quieter, the dogs below it, and the growl when it's quiet. As a note fades, the rage shuts its mouth through a frame of the bark into the growl, and the next hit opens it the same way. One drawing a frame (0.1 s), the first step of a rise at once.
+
+## 0.12 (2026-12-02)
+
+- On the master, BARK and WHINE were too slow for the OP-1 and were muted (Tim). There they now run the drive once, on both sides' mix; each side keeps its own dry sound, cuts, COMP and LEVEL.
+- Woof times itself on the master: a model that comes near the OP-1's limit goes to one drive, and if even that is too slow it passes the sound through (BYPASS lights) instead of being muted.
+- Faster everywhere, the sound the same: its Q15 multiplies in single-cycle halves, a loop for each model, WHINE's modes scaled once a block.
+
 ## 0.11 (2026-12-02)
 
 - The rage, the extreme one, from 80 % DRIVE (Tim); the growl still hands over to the bark at a third.

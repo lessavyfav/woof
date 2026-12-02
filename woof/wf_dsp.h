@@ -67,6 +67,7 @@ typedef struct {
     uint32_t rng;
     /* WHINE's feedback delay (2x rate) or BITE's grain buffer (1x): one model at a time */
     int16_t ring[512]; int ri;
+    int16_t wd[32]; int wdi;         /* WHINE's input at 1x, 15 samples back (0.14) */
     int16_t bite_m, bite_m2, bite_f; /* BITE: the kept bits' masks (this many, one more) and how far to the next, Q8 */
     int16_t bite_c, bite_o;          /* BITE: its grain (chunk) size, the operator's bits */
     int started;
@@ -74,3 +75,4 @@ typedef struct {
 
 void wf_init(wf_state *s);
 void wf_render(wf_state *s, const wf_params *p, int16_t *buf);   /* WF_BLOCK samples in place */
+void wf_render_x(wf_state *s, const wf_params *p, int16_t *buf, const int16_t *model_in, int32_t *wet_out, const int32_t *wet_in);   /* wf_dsp.c */

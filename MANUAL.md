@@ -107,3 +107,4 @@ Woof's models are named for a dog's voice, from a gentle RUFF to a BITE.
 - On the master it works in stereo, each side through its own Woof.
 - DRIVE changes the grit, not the level, except on RUFF. Set the output with LEVEL.
 - BYPASS isn't saved: a sound always loads with Woof on.
+- If the OP-1 ever runs short of time for Woof, it passes your sound through and lights BYPASS rather than stopping.
