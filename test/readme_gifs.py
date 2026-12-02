@@ -1,4 +1,4 @@
-# WOOF's README GIFs (run from test/ after building ./preview):
+# Woof's README GIFs (run from test/ after building ./preview):
 #   python3 readme_gifs.py <opfont.svg> <media dir>
 #   models.gif: MODEL turned through the seven, the groove running; drive.gif: SNARL with DRIVE 0 -> 100 %
 import sys, os

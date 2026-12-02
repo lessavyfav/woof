@@ -1,4 +1,4 @@
-# Developing WOOF
+# Developing Woof
 
 A stereo drive FX for hundekraft on the original OP-1 (R246). Plugin id `woof`, file `woof.knl`. The user manual is [MANUAL.md](MANUAL.md); its page and PDF are built in `manual/`. The latest build is committed at the repository's root as `woof.knl`, replaced with each release.
 

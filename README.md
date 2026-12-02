@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="media/banner.gif" alt="WOOF, an overdrive, distortion and fuzz for the OP-1: its screen with MODEL turning through RUFF, GROWL, BARK, SNARL, HOWL, WHINE and BITE, the sound's wave in a speech bubble" width="100%">
+  <img src="media/banner.gif" alt="Woof, an overdrive, distortion and fuzz for the OP-1: its screen with MODEL turning through RUFF, GROWL, BARK, SNARL, HOWL, WHINE and BITE, the sound's wave in a speech bubble" width="100%">
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
     </td>
     <td width="50%" valign="top">
       <img src="media/drive.gif" alt="SNARL with DRIVE turned from 0 to 100 %: the wave clips flatter and flatter">
-      <p><b>Turn up the grit.</b> Green is DRIVE. WOOF keeps the level steady as it goes up, so DRIVE changes the grit, not the volume. White is each model's TONE.</p>
+      <p><b>Turn up the grit.</b> Green is DRIVE. Woof keeps the level steady as it goes up, so DRIVE changes the grit, not the volume. White is each model's TONE.</p>
     </td>
   </tr>
   <tr>
@@ -87,7 +87,7 @@ Shift works held, or tap it to keep the Shift row on until you tap it again.
 - **The order:** the model, then MIX against your dry sound, then LOW CUT, HIGH CUT, COMP and LEVEL on everything.
 - **The cuts mirror each other:** LOW CUT starts OFF on the left and turning right takes out more lows; HIGH CUT starts OFF on the right and turning left rolls the highs back.
 - **BYPASS** (orange's push) switches smoothly to your dry sound. It isn't saved with the sound.
-- **On the master** WOOF works in stereo, each side through its own WOOF.
+- **On the master** Woof works in stereo, each side through its own Woof.
 
 ## More
 

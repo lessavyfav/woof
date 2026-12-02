@@ -7,7 +7,7 @@
 
 ## 0.5 (2026-12-01)
 
-- LOW CUT moved after the drive, next to HIGH CUT, and made two-pole (12 dB per octave), on the dry and the WOOF sound together. Before, it was a single pole into the drive and the drive grew the lows back (Tim: it didn't seem to do anything).
+- LOW CUT moved after the drive, next to HIGH CUT, and made two-pole (12 dB per octave), on the dry and the Woof sound together. Before, it was a single pole into the drive and the drive grew the lows back (Tim: it didn't seem to do anything).
 - A test that LOW CUT and HIGH CUT take their band on every model.
 
 ## 0.4 (2026-12-01)
