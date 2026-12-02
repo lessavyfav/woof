@@ -45,6 +45,12 @@ int main(int argc, char **argv)
         static const double dr[WF_MODELS] = { .25, .3, .55, .7, .74, .86, .92 }, tn[WF_MODELS] = { .5, .5, .5, .5, .5, .5, .57 };   /* 0.11: DRIVEs spread so Pippi shows all three moods */
         const int m = (fi / 12) % WF_MODELS; words(m, dr[m], tn[m], 1, 0, WF_HC_OFF, 0, 24, 0); at = 600 + fi * 24; }
     else if (!strcmp(sc, "drive")) { words(3, fi / 59.0, .5, 1, 0, WF_HC_OFF, 0, 24, 0); at = 600 + fi * 24; }
+    /* the README banner's montage (readme_banner_montage.py): "cuts", Shift held on BARK, LOW CUT turned up OFF -> 100 Hz
+     * (frames 0..35), then HIGH CUT down OFF -> 5k (36..71); "bypassing", HOWL with BYPASS pushed on and off every 18 frames */
+    else if (!strcmp(sc, "cuts")) {
+        const int lc = fi < 36 ? fi / 6 : 6, hc = fi < 36 ? WF_HC_OFF : WF_HC_OFF - 1 - (fi - 36) / 6;
+        words(2, .6, .5, 1, lc, hc, 0, 24, 0); shift = 1; at = 600 + fi * 24; }
+    else if (!strcmp(sc, "bypassing")) { words(4, .74, .5, 1, 0, WF_HC_OFF, 0, 24, 0); op1_fx_page[0][3] = (fi / 18) & 1; at = 600 + fi * 24; }
     for (int b = 0; b < at; b++) {
         int16_t buf[64]; memcpy(buf, g + b * 64, sizeof buf);
         FX_woof.mono.render(0, buf, host_words[0]);

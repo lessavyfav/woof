@@ -2,7 +2,7 @@
 
 A stereo drive FX for hundekraft on the original OP-1 (R246). Plugin id `woof`, file `woof.knl`. The user manual is [MANUAL.md](MANUAL.md); its page and PDF are built in `manual/`. The latest build is committed at the repository's root as `woof.knl`, replaced with each release.
 
-Status: **0.15** on Drive, full set, staged for GitHub (79,576 B, sha 063b17ab...): the screen holds still while the effect is off. Tim on 0.14: "it is working in all places". **0.14**: WHINE a third lighter (its loop at 1x), the safety net on every track. **0.13**: Pippi lip-syncs, the level picking the drawing under DRIVE's dog. **0.12**: lighter on the master, where 0.11's BARK and WHINE were muted (too slow). **0.11** released (GitHub v0.11): Tim's three dogs by DRIVE (growl to a third, bark to 80 %, rage above), each madder across its range and handed over through 6 in-betweens, each mouth moving through 11 positions with the input's level a frame (0.1 s) at a time, the growl's and rage's own moves cycling while they sound; the bubble moved right. 0.10: thirds, straight cuts; 0.9: the bark alone, retraced; 0.8 used his tool's trace; 0.7 had 6 positions and a 5 % bigger dog. **0.6** is the first public release (48,204 B, sha e381441e...). 0.4 tried on the OP-1 ("works well", but LOW CUT did nothing: 0.5 moved it after the drive); 0.6 turns HIGH CUT round (1k fully left .. OFF fully right: turning left rolls the highs back, as LOW CUT turning right rolls the lows). 0.5 and 0.6 not yet tried on the OP-1. Next: Tim's try of the three dogs on the OP-1.
+Status: **0.15** on Drive, full set, released on GitHub (v0.15, Latest) (79,576 B, sha 063b17ab...): the screen holds still while the effect is off. Tim on 0.14: "it is working in all places". **0.14**: WHINE a third lighter (its loop at 1x), the safety net on every track. **0.13**: Pippi lip-syncs, the level picking the drawing under DRIVE's dog. **0.12**: lighter on the master, where 0.11's BARK and WHINE were muted (too slow). **0.11** released (GitHub v0.11): Tim's three dogs by DRIVE (growl to a third, bark to 80 %, rage above), each madder across its range and handed over through 6 in-betweens, each mouth moving through 11 positions with the input's level a frame (0.1 s) at a time, the growl's and rage's own moves cycling while they sound; the bubble moved right. 0.10: thirds, straight cuts; 0.9: the bark alone, retraced; 0.8 used his tool's trace; 0.7 had 6 positions and a 5 % bigger dog. **0.6** is the first public release (48,204 B, sha e381441e...). 0.4 tried on the OP-1 ("works well", but LOW CUT did nothing: 0.5 moved it after the drive); 0.6 turns HIGH CUT round (1k fully left .. OFF fully right: turning left rolls the highs back, as LOW CUT turning right rolls the lows). 0.5 and 0.6 not yet tried on the OP-1. Next: Tim's try of the three dogs on the OP-1.
 
 ## Layout
 
@@ -34,7 +34,7 @@ One label row (Sketch+'s layout B); Shift swaps it. Header: BYPASS in orange at 
 | `test/fx_test.c` | Host tests (99 checks) |
 | `test/preview.c`, `woof_render.py` | Screens in the OP-1 font (`preview <scene>[ <frame>]` prints a frame's lines and texts; the renderer draws them) |
 | `test/opfont_render.py`, `opfont_svg.py` | The OP-1 font renderer, from Heaven's Gates |
-| `test/readme_banner.py`, `readme_gifs.py` | The README's banner and GIFs (`media/`) |
+| `test/readme_banner.py`, `readme_banner_montage.py`, `readme_gifs.py` | The README's card, its animated banner (four features cut together from `preview`'s `models`, `drive`, `cuts` and `bypassing` scenes, from `design/templates/readme/`) and GIFs (`media/`) |
 | `test/mockup.py`, `template.py` | The first screen mockup; drawing templates for the canvas |
 | `manual/make_page.py` | The manual's page and PDF, from the same text as MANUAL.md |
 | `test/clips.c`, `alias.c` | Rendered clips and aliasing measurements |
@@ -90,6 +90,7 @@ cc -O2 -I../woof clips.c ../woof/wf_dsp.c -lm -o clips && ./clips <out dir>
 cc -std=gnu99 -DOP1_HOST -I mock -I ../woof -I $SDK preview.c harness.c ../woof/woof.c ../woof/wf_dsp.c ../woof/wf_screen.c -lm -o preview
 python3 woof_render.py --font <opfont.svg> --preview . --out <dir> --sheet sheet.png
 python3 readme_gifs.py <opfont.svg> ../media
+python3 readme_banner_montage.py <opfont.svg> ../media/banner.gif
 ```
 
 The renderers read the OP-1's own font from your firmware (`content/display/opfont.svg` in the R246 image); it is never copied into this repository. `manual/make_page.py --font <opfont.svg> --pdf` renders the manual's screens and prints its PDF with Chrome.

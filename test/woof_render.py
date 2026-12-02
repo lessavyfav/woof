@@ -7,7 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)                                 # opfont_render imports opfont_svg from here
 spec = importlib.util.spec_from_file_location('woof_opfont_render', os.path.join(HERE, 'opfont_render.py'))
 R = importlib.util.module_from_spec(spec); spec.loader.exec_module(R)
-SCENES = [('ruff', 'RUFF at 64 %: the waveform lives in the bubble (the dog is to come)'), ('whine', 'WHINE at 80 %: TONE as a percentage, as the others'),
+SCENES = [('ruff', 'RUFF at 64 %: Pippi, and the waveform in the bubble'), ('whine', 'WHINE at 80 %'),
           ('bite', 'BITE at 90 %: white is OP'), ('shift', 'Shift held: LOW CUT, HIGH CUT, COMP, LEVEL'),
           ('latched', 'A quick tap of Shift: latched'), ('bypass', 'Orange push: BYPASS'),
           ('howl', 'HOWL at 70 %'), ('off', 'The effect switched off')]

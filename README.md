@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="media/banner.gif" alt="Woof, an overdrive, distortion and fuzz for the OP-1: its screen with MODEL turning through RUFF, GROWL, BARK, SNARL, HOWL, WHINE and BITE, and Pippi the dog barking the sound's wave in a speech bubble" width="100%">
+  <img src="media/banner.gif" alt="Woof, an overdrive, distortion and fuzz for the OP-1: its screen cutting through four features: pick a model (MODEL turning through all seven), turn up DRIVE (Pippi the dog going from a growl to a rage), Shift to shape (LOW CUT and HIGH CUT), and push to bypass" width="100%">
 </p>
 
 <p align="center">
