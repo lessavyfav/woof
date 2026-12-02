@@ -1,0 +1,15 @@
+# built files: they go on the Releases page, not in the repo; only the latest woof.knl sits at the root (for co-op)
+build/
+manual/*.pdf
+test/preview
+test/fx_test
+test/clips
+test/calib
+test/alias
+test/*.dSYM/
+test/*.png
+test/*.wav
+# the OP-1 firmware's font is never copied here (the renderers read it from your own firmware)
+opfont.svg
+.DS_Store
+__pycache__/
