@@ -21,7 +21,13 @@ typedef struct {
     /* the scope: the shown position's input and output (the master's left side), every 2nd sample */
     volatile int16_t sc_in[WF_SCOPE], sc_out[WF_SCOPE];
     volatile uint16_t sc_wi;
+    /* the dog's mouth (0.7): the shown position's input level, undistorted (Tim), a peak that jumps up and falls in
+     * 50 ms; and the screen's: the mouth position it shows (0 .. DOG_LEVELS - 1) */
+    volatile int32_t in_env;
+    volatile uint8_t dog, dog_id;        /* dog_id (0.10): 0 growl, 1 bark, 2 rage, by DRIVE */
 } wf_fx;
+#define WF_ENV_REL 31831                 /* in_env x this >> 15 a block: falls 1/e in 50 ms (0.7 .. 0.10: 100;
+                                         * Tim at 0.11: some chatter is fine, less smoothing) */
 extern wf_fx wf_st;
 extern const op1_fx_stereo_t FX_woof;
 

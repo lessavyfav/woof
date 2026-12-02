@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="media/banner.gif" alt="Woof, an overdrive, distortion and fuzz for the OP-1: its screen with MODEL turning through RUFF, GROWL, BARK, SNARL, HOWL, WHINE and BITE, the sound's wave in a speech bubble" width="100%">
+  <img src="media/banner.gif" alt="Woof, an overdrive, distortion and fuzz for the OP-1: its screen with MODEL turning through RUFF, GROWL, BARK, SNARL, HOWL, WHINE and BITE, and Pippi the dog barking the sound's wave in a speech bubble" width="100%">
 </p>
 
 <p align="center">
@@ -32,11 +32,11 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="media/models.gif" alt="MODEL turned through the seven models, the wave in the speech bubble changing with each">
+      <img src="media/models.gif" alt="MODEL turned through the seven models, the wave in Pippi's speech bubble changing with each">
       <p><b>Pick a model.</b> Blue turns through RUFF (tape), GROWL (valve), BARK (amp), SNARL (distortion), HOWL (fuzz), WHINE (feedback) and BITE (bits).</p>
     </td>
     <td width="50%" valign="top">
-      <img src="media/drive.gif" alt="SNARL with DRIVE turned from 0 to 100 %: the wave clips flatter and flatter">
+      <img src="media/drive.gif" alt="SNARL with DRIVE turned from 0 to 100 %: the wave clips flatter and flatter, Pippi barking it">
       <p><b>Turn up the grit.</b> Green is DRIVE. Woof keeps the level steady as it goes up, so DRIVE changes the grit, not the volume. White is each model's TONE.</p>
     </td>
   </tr>

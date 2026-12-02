@@ -83,7 +83,7 @@ All four come after the model and MIX, on the dry and the Woof sound together. T
 
 ## The screen
 
-The speech bubble shows the sound as it plays: what comes out in bright blue, what goes in dimmer behind it. It's scaled to fill the bubble, so you see the shape, not the level.
+Pippi, the dog, barks your sound into a speech bubble as it plays: what comes out in bright blue, what goes in dimmer behind it. It's scaled to fill the bubble, so you see the shape, not the level.
 
 **BYPASS** at the top lights up while orange's push has Woof bypassed. The switch is smooth, with no click.
 

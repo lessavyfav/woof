@@ -58,7 +58,17 @@ static void run(int pos, int16_t *l, int16_t *r, const int16_t *p)
     decode(&pp, pos, k);
     const int shown = pos == op1_fx_screen_pos() % 3;
     uint16_t wi = wf_st.sc_wi;
-    if (shown) for (int i = 0; i < WF_BLOCK; i += 2) wf_st.sc_in[(wi + i / 2) & (WF_SCOPE - 1)] = l[i];
+    if (shown) {
+        for (int i = 0; i < WF_BLOCK; i += 2) wf_st.sc_in[(wi + i / 2) & (WF_SCOPE - 1)] = l[i];
+        int32_t ip = 0;                                 /* the input's peak, both sides, before the drive: the dog's mouth */
+        for (int i = 0; i < WF_BLOCK; i++) {
+            int32_t a = l[i] < 0 ? -l[i] : l[i];
+            if (r) { const int32_t c = r[i] < 0 ? -r[i] : r[i]; if (c > a) a = c; }
+            if (a > ip) ip = a;
+        }
+        const int32_t fall = (wf_st.in_env * WF_ENV_REL) >> 15;
+        wf_st.in_env = ip > fall ? ip : fall;
+    }
     wf_render(&chain[pos], &pp, l);
     if (r) wf_render(&chain[3], &pp, r);
     int32_t pk = 0;

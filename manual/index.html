@@ -1,17 +1,17 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Woof 0.6 / Manual</title>
+<title>Woof 0.11 / Manual</title>
 <link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="css/manual.css"><link rel="stylesheet" href="css/page.css">
 </head><body class="manual-page">
-<header><span class="wordmark">woof <span>a plugin for hundekraft</span></span><span class="edition">ORIGINAL OP–1 · R246 · WOOF 0.6</span></header>
+<header><span class="wordmark">woof <span>a plugin for hundekraft</span></span><span class="edition">ORIGINAL OP–1 · R246 · WOOF 0.11</span></header>
 <main class="manual">
-<div class="manual-grid single"><article class="manual-body"><div class="eyebrow">WOOF 0.6 / MANUAL</div>
+<div class="manual-grid single"><article class="manual-body"><div class="eyebrow">WOOF 0.11 / MANUAL</div>
 <h3 id="woof" class="engine">Woof</h3>
 <p class="tagline">Overdrive, distortion and fuzz, from a little grit to howling woof madness.</p>
 <section class="sheet first"><h4 id="what">What is this?</h4><div class="cols"><div class="l">
 <p class="lede">Woof is a drive effect. It turns your sound up into something that can't take it, a tape, a valve, an amp, a fuzz pedal or a number with too few bits, and the sound breaks up. How it breaks up is the model you pick: seven of them, from warm and soft to torn and digital.</p>
 <p><b>How it works.</b> Each model has its own clipping curve, the shape that squashes the sound once it's too loud, and its own EQ before and after it. DRIVE sets how hard the sound hits the curve. Woof keeps the level steady while you turn DRIVE up, so DRIVE changes the grit, not the volume. RUFF is the exception: tape gets louder as it's pushed.</p>
-<p>After the model come MIX, against your dry sound, then LOW CUT, HIGH CUT, a compressor and the output level, on everything.</p></div><div class="r"><figure class="screen"><img src="img/woof-default.png" width="752" height="376" alt="Woof as it loads: MODEL RUFF, DRIVE 50 %, TONE 50 %, MIX 100 %, the sound in a speech bubble."><figcaption><b>Fig. 1</b> As it loads: RUFF, DRIVE 50 %.</figcaption></figure></div></div></section>
+<p>After the model come MIX, against your dry sound, then LOW CUT, HIGH CUT, a compressor and the output level, on everything.</p></div><div class="r"><figure class="screen"><img src="img/woof-default.png" width="752" height="376" alt="Woof as it loads: MODEL RUFF, DRIVE 50 %, TONE 50 %, MIX 100 %, Pippi and the sound in a speech bubble."><figcaption><b>Fig. 1</b> As it loads: RUFF, DRIVE 50 %.</figcaption></figure></div></div></section>
 <section class="hg-quick">
 <h4 id="quick">Quick start</h4>
 <ol class="qs-steps"><li><b>Load it</b><p><span class="okey okey-text" title="Shift">Shift</span> + <span class="okey okey-text" title="T3">T3</span>, pick <b class="in">woof</b> as the effect on a synth, the drums or the master, and play. It starts as RUFF, DRIVE 50 %, TONE 50 %, MIX 100 %.</p></li><li><b>Pick a model</b><p>Turn <span class="enc enc-b">blue</span>: RUFF, GROWL, BARK, SNARL, HOWL, WHINE and BITE (see <em>The models</em>).</p></li><li><b>Set the grit</b><p>Turn <span class="enc enc-g">green</span> for DRIVE and <span class="enc enc-w">white</span> for TONE. The level stays put as DRIVE goes up.</p></li><li><b>Shape what comes out</b><p>Hold <span class="okey okey-text" title="Shift">Shift</span>, or tap it to keep it on, for LOW CUT, HIGH CUT, COMP and LEVEL (see <em>The Shift row</em>).</p></li><li><b>Compare</b><p>Push <span class="enc enc-o">orange</span> for BYPASS and hear your sound without Woof. Push again to bring it back.</p></li></ol>
@@ -41,7 +41,7 @@
 <li><b>COMP</b> squeezes what comes out. Turned up, it acts on more of the sound and harder, and makes up most of the level it takes.</li>
 <li><b>LEVEL</b> is the output, from -24 to +12 dB. It starts at 0 dB.</li></ul>
 <p>All four come after the model and MIX, on the dry and the Woof sound together. The cuts are 12 dB per octave.</p></div><div class="r"><figure class="screen"><img src="img/woof-shift-default.png" width="752" height="376" alt="Shift held as Woof loads: LOW CUT OFF, HIGH CUT OFF, COMP 0 %, LEVEL 0 DB."><figcaption><b>Fig. 7</b> As it loads: nothing cut, no COMP, 0 dB.</figcaption></figure><figure class="screen"><img src="img/woof-shift.png" width="752" height="376" alt="Shift held: LOW CUT 80 HZ, HIGH CUT 12K, COMP 40 %, LEVEL 0 DB."><figcaption><b>Fig. 8</b> LOW CUT 80 Hz, HIGH CUT 12k, COMP 40 %.</figcaption></figure></div></div></section><section class="sheet figs2"><h4 id="screen">The screen</h4><div class="cols"><div class="l">
-<p>The speech bubble shows the sound as it plays: what comes out in bright blue, what goes in dimmer behind it. It's scaled to fill the bubble, so you see the shape, not the level.</p>
+<p>Pippi, the dog, barks your sound into a speech bubble as it plays: what comes out in bright blue, what goes in dimmer behind it. It's scaled to fill the bubble, so you see the shape, not the level.</p>
 <p><b>BYPASS</b> at the top lights up while orange's push has Woof bypassed. The switch is smooth, with no click.</p>
 <p>When the effect is switched off on the OP-1, the screen says FX OFF.</p></div><div class="r"><figure class="screen"><img src="img/woof-bypass.png" width="752" height="376" alt="BYPASS lit in orange: the wave in the bubble is the dry sound."><figcaption><b>Fig. 9</b> Orange pushed: BYPASS.</figcaption></figure><figure class="screen"><img src="img/woof-off.png" width="752" height="376" alt="FX OFF over the screen."><figcaption><b>Fig. 10</b> The effect switched off.</figcaption></figure></div></div></section><section class="sheet text"><h4 id="history">Where this comes from</h4><div class="cols"><div class="l">
 <p>Engineers have long driven <b>tape</b> hard on purpose. It rounds off the peaks and packs the sound denser.</p>
@@ -55,6 +55,6 @@
 <li>DRIVE changes the grit, not the level, except on RUFF. Set the output with LEVEL.</li>
 <li>BYPASS isn't saved: a sound always loads with Woof on.</li></ul></section>
 
-<aside class="about"><p><b>Woof 0.6</b> for hundekraft 3.3.1 or newer on the original OP-1 (R246). Add <code>woof.knl</code> under Your plugins in the hundekraft workshop, send it, and press <img class="okey" src="keys/T1.png" alt="T1" title="T1"> on the OP-1.</p><p>A community plugin, not part of hundekraft. This page follows the hundekraft manual&#x27;s layout. The screens are drawn from the plugin&#x27;s own screen code, with the OP-1&#x27;s font.</p></aside></article></div>
+<aside class="about"><p><b>Woof 0.11</b> for hundekraft 3.3.1 or newer on the original OP-1 (R246). Add <code>woof.knl</code> under Your plugins in the hundekraft workshop, send it, and press <img class="okey" src="keys/T1.png" alt="T1" title="T1"> on the OP-1.</p><p>A community plugin, not part of hundekraft. This page follows the hundekraft manual&#x27;s layout. The screens are drawn from the plugin&#x27;s own screen code, with the OP-1&#x27;s font.</p></aside></article></div>
 </main>
 </body></html>

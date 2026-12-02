@@ -71,7 +71,7 @@ def page():
 <p class="lede">Woof is a drive effect. It turns your sound up into something that can't take it, a tape, a valve, an amp, a fuzz pedal or a number with too few bits, and the sound breaks up. How it breaks up is the model you pick: seven of them, from warm and soft to torn and digital.</p>
 <p><b>How it works.</b> Each model has its own clipping curve, the shape that squashes the sound once it's too loud, and its own EQ before and after it. DRIVE sets how hard the sound hits the curve. Woof keeps the level steady while you turn DRIVE up, so DRIVE changes the grit, not the volume. RUFF is the exception: tape gets louder as it's pushed.</p>
 <p>After the model come MIX, against your dry sound, then LOW CUT, HIGH CUT, a compressor and the output level, on everything.</p>""",
-        fig('woof-default.png', 'Woof as it loads: MODEL RUFF, DRIVE 50 %, TONE 50 %, MIX 100 %, the sound in a speech bubble.', 'As it loads: RUFF, DRIVE 50 %.'), 'what', 'first')
+        fig('woof-default.png', 'Woof as it loads: MODEL RUFF, DRIVE 50 %, TONE 50 %, MIX 100 %, Pippi and the sound in a speech bubble.', 'As it loads: RUFF, DRIVE 50 %.'), 'what', 'first')
     knobs = sheet('The knobs', f"""
 <p class="loadline"><em>Load</em>{SHIFT} <span>+</span> {T3} <span>pick</span> <b>woof</b> <span>on a synth, the drums or the master</span></p>
 <ul class="tight"><li><b>MODEL</b> turns round: past BITE comes RUFF again.</li>
@@ -120,7 +120,7 @@ def page():
         fig('woof-shift-default.png', 'Shift held as Woof loads: LOW CUT OFF, HIGH CUT OFF, COMP 0 %, LEVEL 0 DB.', 'As it loads: nothing cut, no COMP, 0 dB.')
         + fig('woof-shift.png', 'Shift held: LOW CUT 80 HZ, HIGH CUT 12K, COMP 40 %, LEVEL 0 DB.', 'LOW CUT 80 Hz, HIGH CUT 12k, COMP 40 %.'), 'shift', 'figs2')
     screen = sheet('The screen', """
-<p>The speech bubble shows the sound as it plays: what comes out in bright blue, what goes in dimmer behind it. It's scaled to fill the bubble, so you see the shape, not the level.</p>
+<p>Pippi, the dog, barks your sound into a speech bubble as it plays: what comes out in bright blue, what goes in dimmer behind it. It's scaled to fill the bubble, so you see the shape, not the level.</p>
 <p><b>BYPASS</b> at the top lights up while orange's push has Woof bypassed. The switch is smooth, with no click.</p>
 <p>When the effect is switched off on the OP-1, the screen says FX OFF.</p>""",
         fig('woof-bypass.png', 'BYPASS lit in orange: the wave in the bubble is the dry sound.', 'Orange pushed: BYPASS.')

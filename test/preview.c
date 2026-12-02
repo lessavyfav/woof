@@ -42,7 +42,7 @@ int main(int argc, char **argv)
     /* the README's GIFs: "models", MODEL turned through the seven (12 frames each, at each one's still's DRIVE and TONE);
      * "drive", SNARL with DRIVE 0 -> 100 % (60 frames); the groove runs on 24 blocks (35 ms) a frame */
     else if (!strcmp(sc, "models")) {
-        static const double dr[WF_MODELS] = { .64, .55, .6, .7, .7, .8, .9 }, tn[WF_MODELS] = { .5, .5, .5, .5, .5, .5, .57 };
+        static const double dr[WF_MODELS] = { .25, .3, .55, .7, .74, .86, .92 }, tn[WF_MODELS] = { .5, .5, .5, .5, .5, .5, .57 };   /* 0.11: DRIVEs spread so Pippi shows all three moods */
         const int m = (fi / 12) % WF_MODELS; words(m, dr[m], tn[m], 1, 0, WF_HC_OFF, 0, 24, 0); at = 600 + fi * 24; }
     else if (!strcmp(sc, "drive")) { words(3, fi / 59.0, .5, 1, 0, WF_HC_OFF, 0, 24, 0); at = 600 + fi * 24; }
     for (int b = 0; b < at; b++) {

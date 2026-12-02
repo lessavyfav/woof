@@ -2,8 +2,9 @@
  *   WOOF at the top left, size 12 at (8, 5); then what the push toggles, bright while on: BYPASS (orange's push, 0.4;
  *     0.1 .. 0.3 had it on green and FAT on white) in orange where Heaven's Gates has its orange SETTINGS, <PUSH in
  *     dark grey ending at the window's right edge
- *   the canvas, y 20 .. 103: Tim's dog goes here (to come); for now a speech bubble with the live waveform in it, the
- *     output over the input (dim), triggered on the input's rising zero crossing and scaled to fill the bubble
+ *   the canvas, y 16 .. 103: Tim's dog at the left (0.7; 0.10: three, by DRIVE), its mouth opening with the input's level, and its speech
+ *     bubble with the live waveform in it, the output over the input (dim), triggered on the input's rising zero
+ *     crossing and scaled to fill the bubble
  *   the row of the four encoders in its box (names 113, values 128, box 107 .. 143): MODEL, DRIVE, TONE (a percentage,
  *     WHINE's too: Tim at 0.3, rather than its resonance in Hz; BITE: OP, the operator and how deep), MIX; with Shift held or latched: LOW CUT, HIGH CUT,
  *     COMP, LEVEL
@@ -19,6 +20,7 @@
 #include "seq/seq_text.h"
 #include "wf_dsp.h"
 #include "wf_fx.h"
+#include "wf_dog.h"
 #pragma GCC push_options
 #pragma GCC optimize("Os")                             /* GUI code: size, not speed */
 
@@ -34,8 +36,11 @@ static const int16_t COL_X[4] = { 14, 99, 183, 268 };   /* the encoder columns, 
 #define ROW_Y1 128                                      /* values */
 #define BOX_Y0 OP1_Q10(107)
 #define BOX_Y1 OP1_Q10(143)
-#define BX0 96                                          /* the bubble (until the dog): x 96 .. 308, y 26 .. 86 */
-#define BX1 308
+#define BX0 131                                         /* the bubble, right of the dog: x 131 .. 308, y 26 .. 86 (0.1 .. 0.6: */
+#define BX1 308                                         /* from x 96, the tail down left) */
+#define TY0 60                                          /* its tail leaves the left edge between y 60 and 75 and points */
+#define TY1 75                                          /* at the dog's open mouth (Tim's layout, 2026-12-02; the tip is */
+                                                        /* each dog's, in wf_dog.h) */
 #define BY0 26
 #define BY1 86
 #define BK 6                                            /* its corners cut 6 units */
@@ -89,17 +94,139 @@ static void box(void *r, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t
     sq_rline(r, x1, y1 - k, x1 - k, y1, 1024, c); sq_rline(r, x0 + k, y1, x0, y1 - k, 1024, c);
 }
 
-/* the bubble and its tail (pointing down left, where the dog's mouth will be) */
-static void bubble(void *r)
+/* the bubble and its tail, off the left edge to the dog's mouth (tip: screen units x 16, each dog's own) */
+static void bubble(void *r, int32_t tipx, int32_t tipy)
 {
     const int32_t x0 = OP1_Q10(BX0), x1 = OP1_Q10(BX1), y0 = OP1_Q10(BY0), y1 = OP1_Q10(BY1), k = OP1_Q10(BK);
-    const int32_t ta = OP1_Q10(BX0 + 14), tb = OP1_Q10(BX0 + 30), tx = OP1_Q10(BX0 - 14), ty = OP1_Q10(BY1 + 11);
-    sq_linemin(r, x0 + k, y0, x1 - k, y0, 1024, C_LGREY, 1);
-    sq_linemin(r, x0, y0 + k, x0, y1 - k, 1024, C_LGREY, 1); sq_linemin(r, x1, y0 + k, x1, y1 - k, 1024, C_LGREY, 1);
-    sq_linemin(r, x0 + k, y1, ta, y1, 1024, C_LGREY, 1); sq_linemin(r, tb, y1, x1 - k, y1, 1024, C_LGREY, 1);
+    const int32_t ta = OP1_Q10(TY0), tb = OP1_Q10(TY1), tx = tipx << 6, ty = tipy << 6;
+    sq_linemin(r, x0 + k, y0, x1 - k, y0, 1024, C_LGREY, 1); sq_linemin(r, x0 + k, y1, x1 - k, y1, 1024, C_LGREY, 1);
+    sq_linemin(r, x0, y0 + k, x0, ta, 1024, C_LGREY, 1); sq_linemin(r, x0, tb, x0, y1 - k, 1024, C_LGREY, 1);
+    sq_linemin(r, x1, y0 + k, x1, y1 - k, 1024, C_LGREY, 1);
     sq_rline(r, x0, y0 + k, x0 + k, y0, 1024, C_LGREY); sq_rline(r, x1 - k, y0, x1, y0 + k, 1024, C_LGREY);
     sq_rline(r, x1, y1 - k, x1 - k, y1, 1024, C_LGREY); sq_rline(r, x0 + k, y1, x0, y1 - k, 1024, C_LGREY);
-    sq_rline(r, ta, y1, tx, ty, 1024, C_LGREY); sq_rline(r, tx, ty, tb, y1, 1024, C_LGREY);
+    sq_rline(r, x0, ta, tx, ty, 1024, C_LGREY); sq_rline(r, tx, ty, x0, tb, 1024, C_LGREY);
+}
+
+/* Tim's dogs (0.7; three since 0.10, in wf_dog.h, made by test/dog_gen.py from his drawings, traced, and the moves in
+ * test/dog_poses.py): 1 px strokes, white, orange and blue, in the canvas's left corner (x 0 .. the dog's x1, y 16 ..
+ * 103.4, clipped there: the neck runs off the bottom). DRIVE picks the dog, increasingly mad (Tim): the growl up to a
+ * third, the bark to 80 %, the rage, the extreme one, above (0.10: thirds). Across its range a dog gets madder, and
+ * around each change DOG_STEPS in-betweens hand it over (0.11, Tim: "as if the animator had also animated the pose
+ * transitions"): its parts move toward the next dog's pose, then the next dog, posed as it, moves into its own. Its
+ * mouth has DOG_LEVELS positions, quiet to loud (0.8: 11, the
+ * in-betweens Tim asked for; 0.7: 6). It moves toward the input's level (undistorted, Tim: the drive squashes the
+ * output's) a frame at a time: each frame holds DOG_FRAME ms and moves at most DOG_UP positions up or DOG_DOWN down, so
+ * a hit opens it through an in-between and it closes through the rest (Tim: "a frame animation look, not over
+ * tweened"). A rise (DOG_HIT up or more) starts at once, without waiting out the frame. A dog's frames cycle too, one
+ * each DOG_FRAME ms while its mouth is open: the growl's jaw grinding and gnashing, the rage's jaw flapping, head
+ * trembling, tongue wagging and spit flying. A point moves with its part; a stroke across parts blends two parts' moves
+ * per point, so it stretches. */
+#define DOG_CY0 (16 * 16)                               /* the corner, in the tables' units (screen units x 16) */
+#define DOG_CY1 1654                                    /* 103.4: above the label box */
+#define DOG_FRAME 100
+#define DOG_UP 5
+#define DOG_DOWN 3                                      /* 0.11: 3 (2), and */
+#define DOG_HIT 1                                       /* any rise starts at once (3): Tim doesn't mind chatter */
+#define DOG_B1 10923                                    /* DRIVE (Q15): growl to bark at a third, */
+#define DOG_B2 26214                                    /* bark to rage at 80 % (Tim: the extreme one) */
+#define DOG_BAND 1638                                   /* each hand-over spans 5 % either side */
+static uint8_t dog_lv, dog_rising, dog_ph, dog_id;
+static int8_t dog_tr_at = -1, dog_step_at;              /* the hand-over drawn (-1: none) and its step */
+static int dog_held = 10000, dog_tick;
+static int32_t dog_cx1;
+static int clip1(int32_t p, int32_t q, int32_t *t0, int32_t *t1)    /* Liang-Barsky, one edge; t in Q16 */
+{
+    if (p == 0) return q >= 0;
+    const int32_t t = q * 65536 / p;                    /* |q| < 32768 (a hidden part's are under 16000) */
+    if (p < 0) { if (t > *t1) return 0; if (t > *t0) *t0 = t; }
+    else { if (t < *t0) return 0; if (t < *t1) *t1 = t; }
+    return 1;
+}
+static void dog_line(void *r, int32_t x0, int32_t y0, int32_t x1, int32_t y1, const uint8_t *c)
+{
+    if ((x0 > dog_cx1 && x1 > dog_cx1) || (y0 > DOG_CY1 && y1 > DOG_CY1) || (x0 < 0 && x1 < 0) || (y0 < DOG_CY0 && y1 < DOG_CY0)) return;
+    const int32_t dx = x1 - x0, dy = y1 - y0;
+    int32_t t0 = 0, t1 = 65536;
+    if (!clip1(-dx, x0, &t0, &t1) || !clip1(dx, dog_cx1 - x0, &t0, &t1) ||
+        !clip1(-dy, y0 - DOG_CY0, &t0, &t1) || !clip1(dy, DOG_CY1 - y0, &t0, &t1)) return;
+    if (t1 < 65536) { x1 = x0 + ((dx * t1) >> 16); y1 = y0 + ((dy * t1) >> 16); }
+    if (t0 > 0) { x0 += (dx * t0) >> 16; y0 += (dy * t0) >> 16; }
+    sq_rline(r, x0 << 6, y0 << 6, x1 << 6, y1 << 6, 1024, c);
+}
+static void dog_step(int dt, int32_t drive)             /* which dog, its mouth's level, its frame */
+{
+    static const int32_t b[2] = { DOG_B1, DOG_B2 };
+    static const int32_t lo[3] = { 0, DOG_B1 + DOG_BAND, DOG_B2 + DOG_BAND }, hi[3] = { DOG_B1 - DOG_BAND, DOG_B2 - DOG_BAND, 32767 };
+    int id = drive < DOG_B1 ? 0 : drive < DOG_B2 ? 1 : 2, u;
+    dog_tr_at = -1;
+    if (drive < lo[id] || drive > hi[id]) {             /* in a hand-over: its step, the dog it draws */
+        const int i = drive < DOG_B1 + DOG_BAND && drive >= DOG_B1 - DOG_BAND ? 0 : 1;
+        const int k = (int)((drive - (b[i] - DOG_BAND)) * (DOG_STEPS + 1) / (2 * DOG_BAND));
+        if (k >= 1 && k <= DOG_STEPS) { dog_tr_at = (int8_t)i; dog_step_at = (int8_t)(k - 1); id = dog_tr_id[i][k - 1]; }
+        else id = k < 1 ? i : i + 1;
+        u = id == i ? 10 : 0;                           /* the first at its maddest, the next at its calmest */
+    } else {                                            /* where DRIVE sits in this dog's range (u 0 .. 10) */
+        u = (int)((drive - lo[id]) * 10 / (hi[id] - lo[id]));
+        u = u < 0 ? 0 : u > 10 ? 10 : u;
+    }
+    if (id != dog_id) { dog_id = (uint8_t)id; dog_ph = 0; }
+    const int32_t e = wf_st.in_env;
+    int want = 0;
+    while (want < DOG_LEVELS - 1 && e >= dog_at[want]) want++;
+    /* madder across its range: its mouth opening less at the start and more, never quite shut, at the end, so it
+     * meets the next dog (Tim: a spectrum, not three) */
+    want = want * (60 + 4 * u) / 100 + 3 * u / 10;
+    if (want > DOG_LEVELS - 1) want = DOG_LEVELS - 1;
+    if (dog_held < 10000) dog_held += dt;
+    if (want != dog_lv && (dog_held >= DOG_FRAME || (want >= dog_lv + DOG_HIT && !dog_rising))) {
+        dog_rising = want > dog_lv;
+        dog_lv = (uint8_t)(dog_rising ? (want < dog_lv + DOG_UP ? want : dog_lv + DOG_UP) : (want > dog_lv - DOG_DOWN ? want : dog_lv - DOG_DOWN));
+        dog_held = 0;
+    }
+    if ((dog_tick += dt) >= DOG_FRAME) { dog_tick = 0; if (dog_lv) dog_ph = (uint8_t)((dog_ph + 1) % dogs[dog_id].phases); }
+    wf_st.dog = dog_lv; wf_st.dog_id = dog_id;
+}
+static void dog_move(const int16_t (*m)[6], int j, int32_t *ox, int32_t *oy)
+{
+    const int32_t x = dog_pt[2 * j], y = dog_pt[2 * j + 1];
+    const unsigned pw = dog_pw[j];
+    const int16_t *a = m[pw & 15];
+    int32_t X = ((a[0] * x + a[1] * y) >> 14) + a[4], Y = ((a[2] * x + a[3] * y) >> 14) + a[5];
+    const int32_t w = (int32_t)(pw >> 8);
+    if (w) {                                            /* across parts: toward part b's move */
+        const int16_t *b = m[(pw >> 4) & 15];
+        const int32_t X2 = ((b[0] * x + b[1] * y) >> 14) + b[4], Y2 = ((b[2] * x + b[3] * y) >> 14) + b[5];
+        X += ((X2 - X) * w) >> 8; Y += ((Y2 - Y) * w) >> 8;
+    }
+    *ox = X; *oy = Y;
+}
+static void dog(void *r)
+{
+    static const uint8_t *const col[3] = { C_WHITE, C_ORANGE, C_BLUE };
+    const dog_t *d = &dogs[dog_id];
+    const int16_t (*pm)[6] = dog_m + d->m0 + (dog_lv * d->phases + dog_ph % d->phases) * d->nparts;
+    int16_t cm[16][6];                                  /* each part's pose, then in a hand-over its step's move */
+    const int16_t (*m)[6] = pm;
+    if (dog_tr_at >= 0) {
+        for (int p = 0; p < d->nparts; p++) {
+            const int16_t *t = dog_tr[dog_tr_at][dog_step_at][p], *q = pm[p];
+            cm[p][0] = (int16_t)((t[0] * q[0] + t[1] * q[2]) >> 14); cm[p][1] = (int16_t)((t[0] * q[1] + t[1] * q[3]) >> 14);
+            cm[p][2] = (int16_t)((t[2] * q[0] + t[3] * q[2]) >> 14); cm[p][3] = (int16_t)((t[2] * q[1] + t[3] * q[3]) >> 14);
+            cm[p][4] = (int16_t)(((t[0] * q[4] + t[1] * q[5]) >> 14) + t[4]); cm[p][5] = (int16_t)(((t[2] * q[4] + t[3] * q[5]) >> 14) + t[5]);
+        }
+        m = (const int16_t (*)[6])cm;
+    }
+    dog_cx1 = d->x1;
+    for (int k = d->pl0; k < d->pl0 + d->npl; k++) {
+        const dog_pl *pl = &dog_pls[k];
+        int32_t px = 0, py = 0;
+        for (int i = 0; i < pl->n; i++) {
+            int32_t qx, qy;
+            dog_move(m, pl->first + i, &qx, &qy);
+            if (i) dog_line(r, px, py, qx, qy, col[pl->col]);
+            px = qx; py = qy;
+        }
+    }
 }
 
 /* the waveform in the bubble: a snapshot of the ring, the latest rising zero crossing of the input that leaves NSHOW
@@ -311,8 +438,16 @@ static void screen_update(void *scr, int dt)
         ntext(r, S_LT, 275, 7, 11, 0, "<", D_LGREY);    /* a unit low: the font's sits a hair high */
         ntext(r, S_PUSH, 281, 6, 11, 0, "push", D_LGREY); }
 
-    bubble(r);
+    dog_step(dt, kn[1]);                                /* DRIVE picks the dog */
+    {   int32_t tx = dogs[dog_id].tipx, ty = dogs[dog_id].tipy;   /* in a hand-over the tail's tip slides across */
+        if (dog_tr_at >= 0) {
+            const dog_t *a = &dogs[dog_tr_at], *b = &dogs[dog_tr_at + 1];
+            const int k = dog_step_at + 1;
+            tx = a->tipx + (b->tipx - a->tipx) * k / (DOG_STEPS + 1); ty = a->tipy + (b->tipy - a->tipy) * k / (DOG_STEPS + 1);
+        }
+        bubble(r, tx, ty); }
     scope(r);
+    dog(r);
 
     char v[4][12];
     static const char *const names[2][4] = { { "model", "drive", "tone", "mix" }, { "low cut", "high cut", "comp", "level" } };

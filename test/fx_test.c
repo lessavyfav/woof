@@ -8,6 +8,7 @@
 #include "groove.h"
 #include "op1_plugin.h"
 #include "wf_fx.h"
+#include "wf_dog.h"
 extern const op1_screen_t SCREEN_woof;
 extern uint8_t host_shift_held;
 extern int16_t host_words[3][8];
@@ -181,6 +182,110 @@ int main(void)
     op1_fx_page[0][3] = 1; FRAMES(30); screen_texts(); op1_fx_page[0][3] = 0;
     CHECK(!strstr(texts, "fat|") && strstr(texts, "bypass|"), "header (%s)", texts);
     printf("screen, bypassed: %s\n", texts);
+
+    /* the dog (0.7 .. 0.11; at DRIVE 39 %, the bark at its calmest: its mouth opens to 60 % of the level): the mouth moves
+     * toward the input's level a frame (100 ms) at a time through DOG_LEVELS positions, a hit opening it at once
+     * through an in-between, closing at most DOG_DOWN (3) a frame; every stroke stays in its corner of the canvas
+     * (x 0 .. 101, y 16 .. 103.4), white or orange */
+    {   words(0, 2, .39, .5, 1, 0, WF_HC_OFF, 0, 24, 0);
+        int16_t z[64];
+        #define FEED(nb, gain) for (int k = 0; k < (nb); k++, b++) { for (int i = 0; i < 64; i++) z[i] = (int16_t)(dry[(b % (NS / 64)) * 64 + i] * (gain)); \
+            FX_woof.mono.render(0, z, host_words[0]); if (k % frame_every == 0) frame(); }
+        FEED(1400, 0); CHECK(wf_st.dog == 0, "dog: silence doesn't shut the mouth (%d)", wf_st.dog);
+        #define HIT(nb) for (int k = 0; k < (nb); k++, b++) { for (int i = 0; i < 64; i++) z[i] = i & 8 ? 23000 : -23000; \
+            FX_woof.mono.render(0, z, host_words[0]); if (k % frame_every == 0) frame(); }
+        HIT(1); CHECK(wf_st.dog == 5, "dog: a loud hit (-3 dB) doesn't start it at once, half open (%d)", wf_st.dog);
+        HIT(4 * frame_every); CHECK(wf_st.dog == 5, "dog: the in-between didn't hold its frame (%d)", wf_st.dog);
+        HIT(4 * frame_every); CHECK(wf_st.dog == 6, "dog: the next frame isn't its widest at the calm end (6: %d)", wf_st.dog);
+        HIT(400);
+        {   int prev = wf_st.dog, run = 99, bigstep = 0, short_frame = 0, frames = 0;   /* closing, a frame at a time */
+            for (int k = 0; k < 100; k++) {
+                FEED(frame_every, 0); run++;
+                if (wf_st.dog != prev) { if (prev - wf_st.dog > 3 || wf_st.dog > prev) bigstep++; if (run * 16 < 100) short_frame++; frames++; run = 0; prev = wf_st.dog; }
+            }
+            CHECK(wf_st.dog == 0 && frames >= 2 && !bigstep && !short_frame,
+                  "dog: closing (at %d after %d frames: %d steps over 3 or up, %d frames under 100 ms)", wf_st.dog, frames, bigstep, short_frame); }
+        /* madder across its range (0.11): at the top of the bark's (74.5 %) silence leaves it seething, never quite
+         * shut, and a hit opens it all the way; at the calm end it never opens all the way */
+        words(0, 2, .745, .5, 1, 0, WF_HC_OFF, 0, 24, 0);
+        FEED(1400, 0); CHECK(wf_st.dog >= 2, "dog: madder at the top of its range: shut in silence (%d)", wf_st.dog);
+        HIT(30 * frame_every); CHECK(wf_st.dog == DOG_LEVELS - 1, "dog: madder at the top of its range: a hit doesn't open it wide (%d)", wf_st.dog);
+        words(0, 2, .39, .5, 1, 0, WF_HC_OFF, 0, 24, 0);
+        HIT(30 * frame_every); CHECK(wf_st.dog <= 6, "dog: at the calm end a hit opens it wide (%d)", wf_st.dog);
+        FEED(1400, 0);
+        int seen[DOG_LEVELS] = { 0 };
+        for (int k = 0; k < 600; k++) { FEED(frame_every, 0.125); seen[wf_st.dog]++; }   /* -18 dB */
+        int mid = 0; for (int i = 1; i < DOG_LEVELS - 1; i++) mid += seen[i];
+        CHECK(mid > 500 && !seen[DOG_LEVELS - 1], "dog: a quieter input doesn't open it part way (%d shut, %d part way, %d wide)", seen[0], mid, seen[DOG_LEVELS - 1]);
+        char *buf = 0; size_t len = 0;
+        for (int lv = 0; lv < 2; lv++) {
+            if (lv) HIT(100);
+            host_out = open_memstream(&buf, &len); frame(); fclose(host_out); host_out = 0;
+            int n = 0, bad = 0;
+            for (char *p = buf; p && *p; ) {
+                char *e = strchr(p, '\n'); if (!e) break; *e = 0;
+                int x0, y0, x1, y1, w, cr, cg, cb, ca;
+                if (strncmp(p, "TEXT", 4) && sscanf(p, "%d %d %d %d %d %d %d %d %d", &x0, &y0, &x1, &y1, &w, &cr, &cg, &cb, &ca) == 9 &&
+                    ((cr == 255 && cg == 255 && cb == 255) || (cr == 0xFF && cg == 0x5B && cb == 0x37))) {
+                    n++;
+                    if ((x0 < x1 ? x0 : x1) < -64 || (x0 > x1 ? x0 : x1) > 101 * 1024 + 64 || (y0 < y1 ? y0 : y1) < 16 * 1024 - 64 ||
+                        (y0 > y1 ? y0 : y1) > 103.4 * 1024 + 64) bad++;
+                }
+                p = e + 1;
+            }
+            free(buf); buf = 0;
+            CHECK(n > 150 && n <= DOG_SEGS && !bad, "dog at %d: %d lines (at most %d), %d outside its corner", wf_st.dog, n, DOG_SEGS, bad);
+        }
+        /* 0.10: DRIVE picks the dog (growl below a third, bark, rage above two thirds); each stays in its corner
+         * (x 0 .. its x1), and the growl's and rage's frames cycle while they sound */
+        static const double drv[3] = { .2, .5, .9 };
+        for (int id = 0; id < 3; id++) {
+            words(0, 2, drv[id], .5, 1, 0, WF_HC_OFF, 0, 24, 0);
+            HIT(200);
+            CHECK(wf_st.dog_id == id, "dog: DRIVE %.0f %% doesn't pick dog %d (%d)", drv[id] * 100, id, wf_st.dog_id);
+            int n = 0, bad = 0, changed = 0;
+            char *prev = 0;
+            for (int f = 0; f < 4; f++) {
+                HIT(7 * frame_every);                   /* about a frame (100 ms) apart */
+                host_out = open_memstream(&buf, &len); frame(); fclose(host_out); host_out = 0;
+                char *whole = strdup(buf);              /* the parse below cuts buf at each line */
+                n = 0;
+                for (char *p = buf; p && *p; ) {
+                    char *e = strchr(p, '\n'); if (!e) break; *e = 0;
+                    int x0, y0, x1, y1, w, cr, cg, cb, ca;
+                    if (strncmp(p, "TEXT", 4) && sscanf(p, "%d %d %d %d %d %d %d %d %d", &x0, &y0, &x1, &y1, &w, &cr, &cg, &cb, &ca) == 9 &&
+                        ((cr == 255 && cg == 255 && cb == 255) || (cr == 0xFF && cg == 0x5B && cb == 0x37) || (cr == 0x69 && cg == 0x8E && cb == 0xFF && x0 < 131 * 1024))) {
+                        n++;
+                        if ((x0 < x1 ? x0 : x1) < -64 || (x0 > x1 ? x0 : x1) > dogs[id].x1 * 64 + 64 || (y0 < y1 ? y0 : y1) < 16 * 1024 - 64 ||
+                            (y0 > y1 ? y0 : y1) > 103.4 * 1024 + 64) bad++;
+                    }
+                    p = e + 1;
+                }
+                if (prev && strcmp(prev, whole)) changed++;
+                free(prev); prev = whole; free(buf); buf = 0;
+            }
+            free(prev);
+            CHECK(n > 150 && n <= DOG_SEGS && !bad, "dog %d: %d lines (at most %d), %d outside its corner", id, n, DOG_SEGS, bad);
+            CHECK(dogs[id].phases == 1 || changed >= 2, "dog %d: its frames don't cycle while it sounds (%d changes)", id, changed);
+        }
+        /* the hand-over (0.11): DRIVE turned through 74.5 .. 85.5 % steps the bark into the rage through its in-betweens,
+         * the rage drawn from 80 % (Tim: the extreme one) */
+        {   int distinct = 0; char *seenf[24] = { 0 };
+            for (int i = 0; i < 23; i++) {
+                const double dv = .745 + .005 * i;
+                words(0, 2, dv, .5, 1, 0, WF_HC_OFF, 0, 24, 0);
+                HIT(2 * frame_every);
+                if (dv > .789 && dv < .791) CHECK(wf_st.dog_id == 1, "hand-over: at 79 %% not the bark (%d)", wf_st.dog_id);
+                if (dv > .814 && dv < .816) CHECK(wf_st.dog_id == 2, "hand-over: at 81.5 %% not the rage (%d)", wf_st.dog_id);
+                host_out = open_memstream(&buf, &len); frame(); fclose(host_out); host_out = 0;
+                int dup = 0; for (int j = 0; j < i; j++) if (seenf[j] && !strcmp(seenf[j], buf)) dup = 1;
+                distinct += !dup; seenf[i] = buf; buf = 0;
+            }
+            for (int i = 0; i < 23; i++) free(seenf[i]);
+            CHECK(distinct >= 10, "hand-over: only %d different frames through it", distinct); }
+        #undef FEED
+        #undef HIT
+    }
 
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;
