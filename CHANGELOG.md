@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16 (2026-12-02)
+
+- Dim text is brighter, 65 % of its bright colour (Tim, from Heaven's Gates on the OP-1: the old dims were too dark to read): BYPASS when off, and `<push`.
+
 ## 0.15 (2026-12-02)
 
 - With the effect switched off, the screen holds still: Pippi and the waveform's scale stopped cycling (Tim: the dog kept moving a bit under FX OFF).
