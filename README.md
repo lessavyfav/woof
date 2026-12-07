@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/lessavyfav/woof/releases/latest/download/woof.knl"><img alt="Download woof.knl" src="https://img.shields.io/badge/download-woof.knl-FF5B37?style=for-the-badge"></a>
   &nbsp;
-  <a href="https://github.com/lessavyfav/woof/releases/latest"><img alt="The manual (PDF) is on the Releases page" src="https://img.shields.io/badge/manual-PDF-698EFF?style=for-the-badge"></a>
+  <a href="https://github.com/lessavyfav/woof/releases/latest/download/woof-manual.pdf"><img alt="Download the manual (PDF)" src="https://img.shields.io/badge/manual-PDF-698EFF?style=for-the-badge"></a>
 </p>
 
 <br>
@@ -91,7 +91,7 @@ Shift works held, or tap it to keep the Shift row on until you tap it again.
 
 ## More
 
-- **The manual:** the PDF is on the [Releases page](https://github.com/lessavyfav/woof/releases/latest), and the same text is in [MANUAL.md](MANUAL.md), with where each kind of distortion comes from.
+- **The manual:** download [the PDF](https://github.com/lessavyfav/woof/releases/latest/download/woof-manual.pdf), and the same text is in [MANUAL.md](MANUAL.md), with where each kind of distortion comes from.
 - **Building it, the tests and how it works:** [DEVELOPING.md](DEVELOPING.md).
 
 ## License
