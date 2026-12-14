@@ -36,6 +36,9 @@ typedef struct {
     int comp;                        /* 0..100 % */
     int out;                         /* 0..36: -24..+12 dB */
     int fat, bypass;                 /* 0 / 1 */
+#ifdef WF_PROBE
+    int probe;                       /* the probe build's WHINE variant (wf_dsp.c PV_*), from COMP's tens */
+#endif
 } wf_params;
 
 typedef struct { int32_t vp, Fp; } wf_adaa;   /* ADAA's last input and antiderivative */
@@ -73,6 +76,21 @@ typedef struct {
     int started;
 } wf_state;
 
+/* the slow envelope's block step (wf_render_x's last; woof.c's rest steps it in a skipped block too): ~0.4 s down */
+static inline void wf_env2_step(wf_state *s) { const int32_t e = s->env; s->env2 = e > s->env2 ? e : s->env2 + ((e - s->env2) >> 8); }
 void wf_init(wf_state *s);
+/* (0.24) WHINE's per-sample tables (wf_dsp.c), for a copy in a track's L1 claim after the state (woof.c claim): the bare
+ * diode curve, the fold's curve and antiderivative, ADAA's reciprocal, and a mark that they're this load's. wf_tabs:
+ * this call's copy, or 0 (the ones in the code); woof.c sets it before each render */
+#define WF_TAB_N 513
+#ifdef WF_WHINE_ADAA_FOLD                               /* 0.24's: the fold's antiderivative and the reciprocal too, 5,136 B */
+typedef struct { int16_t fd[WF_TAB_N], ff[WF_TAB_N]; int32_t Ff[WF_TAB_N], rc[257]; uint32_t tag; } wf_tab;
+#else                                                   /* (0.25) the fold bare: the two curves, 2,056 B */
+typedef struct { int16_t fd[WF_TAB_N], ff[WF_TAB_N]; uint32_t tag; } wf_tab;
+#endif
+extern const wf_tab *wf_tabs;
+void wf_tab_fill(wf_tab *t);
+uint32_t wf_tab_tag(void);
+int wf_whine_shut(const wf_state *s);                   /* (0.22) WHINE's gate shut at both envelopes */
 void wf_render(wf_state *s, const wf_params *p, int16_t *buf);   /* WF_BLOCK samples in place */
 void wf_render_x(wf_state *s, const wf_params *p, int16_t *buf, const int16_t *model_in, int32_t *wet_out, const int32_t *wet_in);   /* wf_dsp.c */

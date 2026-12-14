@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.25 (2026-12-13)
+
+- WHINE lighter again: its wavefolder uses the plain curve, and its feedback loop rings at its 2 lowest modes instead of 3 (the 0.24 probe's "combo"; Tim: "I'm cool with the sound"). On the OP-1 the probe measured ~104k cycles on average against 0.24's ~118k. Every other model sounds the same to the bit.
+- Released with everything since 0.16: lighter on the OP-1, BYPASS doing no work while it's on, the rest while nothing plays, and WHINE's lighter loop. The manual and README say so.
+
+## 0.24 (2026-12-13, local test build)
+
+- WHINE lighter: the distortion inside its feedback loop uses the plain curve (the probe's "diode", Tim: "diode sounds good"), and on a track its lookup tables sit in the OP-1's fast on-chip memory. Every other model sounds the same to the bit.
+- For trying: the probe build adds COMP 80, "combo": WHINE with the fold without ADAA and only the loop's 2 lowest modes. COMP 0 is 0.24's WHINE.
+
+## 0.23 (2026-12-13, local test build)
+
+- Lighter while BYPASS is held and while nothing plays: those blocks take a short path through far less of Woof's code. The sound and the screen are the same to the bit and the pixel.
+- For measuring: the probe build shows the average and the peak of the last 0.4 s, and its twice setting times a second, warm pass of WHINE alone.
+
+## 0.22 (2026-12-13, local test build)
+
+- BYPASS stops Woof altogether: once its fade to the dry sound is done, Woof does no work at all. Letting go starts the effect fresh and fades it back in.
+- BYPASS starts off when Woof is loaded, even if another effect on that track left its orange push on.
+- WHINE has a soft gate: the last faint hum of its loop (about -78 dB) goes quiet after a tail, so WHINE costs next to nothing about 1.5 s after the sound stops.
+
+## 0.21 (2026-12-13, local test build)
+
+- Lighter on every track and on the master, the sound the same to the bit: Woof works in the OP-1's fast on-chip memory (hundekraft's L1 pool) instead of the main memory.
+
+## 0.20 (2026-12-13, local test build)
+
+- Nearly free when nothing plays: about a second after the sound stops (once every tail has died away), Woof stops working until something plays, a knob turns or BYPASS is pushed. The sound is the same to the bit.
+
+## 0.19 (2026-12-13, test build, not yet on the OP-1)
+
+- WHINE lighter on the OP-1, the sound the same to the bit: its loop is no longer a function call every sample, and the drive's multiplies take one cycle where they took three (every model).
+- For measuring: the timing build's first number now keeps counting while a value is modulated, and a probe build times WHINE's lighter variants.
+
+## 0.18 (2026-12-13, test build, not yet on the OP-1)
+
+- A little lighter again, the sound and the screen the same to the bit and the pixel: the knobs' and COMP's divisions run only when they move, not every block.
+- For measuring: a timing build, woofcpu, shows the cycles each block takes beside the name.
+
+## 0.17 (2026-12-13, test build)
+
+- Lighter on the OP-1, the sound and the screen the same to the bit and the pixel (Tim: an efficiency pass on every plugin). The screen makes 22 to 51 % fewer drawing calls a frame: the waveform skips the input's bars that the output's cover and draws equal neighbours as one bar, without hundreds of divisions a frame; Pippi's lines skip clipping when they're inside the corner. The shaping curve is built into each model's loop instead of called two to four times a sample.
+
 ## 0.16 (2026-12-02)
 
 - Dim text is brighter, 65 % of its bright colour (Tim, from Heaven's Gates on the OP-1: the old dims were too dark to read): BYPASS when off, and `<push`.

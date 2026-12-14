@@ -54,7 +54,7 @@ After the model come MIX, against your dry sound, then LOW CUT, HIGH CUT, a comp
 
 ## WHINE and BITE
 
-**WHINE** flattens the dynamics first, so whatever you play hits it at the same level. Then a feedback loop rings at three resonant modes, like a speaker breaking up. The mode your playing feeds most wins and whines. The loop ducks under each hit and swells back as it fades. When it runs away, it chokes itself and lets go. A wavefolder and a torn speaker cone come after it. The lows you put in come back clean underneath.
+**WHINE** flattens the dynamics first, so whatever you play hits it at the same level. Then a feedback loop rings at two resonant modes, like a speaker breaking up. The mode your playing feeds most wins and whines. The loop ducks under each hit and swells back as it fades. When it runs away, it chokes itself and lets go. A wavefolder and a torn speaker cone come after it. The lows you put in come back clean underneath.
 
 - **TONE** tunes the whine, from 104 to 860 Hz. It sweeps like a resonant filter.
 - **DRIVE** turns up the feedback and the resonance.
@@ -107,4 +107,6 @@ Woof's models are named for a dog's voice, from a gentle RUFF to a BITE.
 - On the master it works in stereo, each side through its own Woof.
 - DRIVE changes the grit, not the level, except on RUFF. Set the output with LEVEL.
 - BYPASS isn't saved: a sound always loads with Woof on.
+- While BYPASS is on, Woof does no work at all. Pushing it again starts Woof fresh, fading in from your dry sound.
+- When nothing plays, Woof rests: about a second after the last sound dies away it does almost no work, until you play, turn a knob or push BYPASS.
 - If the OP-1 ever runs short of time for Woof, it passes your sound through and lights BYPASS rather than stopping.

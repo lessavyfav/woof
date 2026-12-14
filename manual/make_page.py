@@ -98,7 +98,7 @@ def page():
         + fig('woof-bark.png', 'BARK at 60 %: the speaker shapes the wave.', 'BARK at 60 %.')
         + fig('woof-howl.png', 'HOWL at 70 %: the wave nearly square.', 'HOWL at 70 %.'), 'models', 'figs3')
     wb = sheet('WHINE and BITE', f"""
-<p><b>WHINE</b> flattens the dynamics first, so whatever you play hits it at the same level. Then a feedback loop rings at three resonant modes, like a speaker breaking up. The mode your playing feeds most wins and whines. The loop ducks under each hit and swells back as it fades. When it runs away, it chokes itself and lets go. A wavefolder and a torn speaker cone come after it. The lows you put in come back clean underneath.</p>
+<p><b>WHINE</b> flattens the dynamics first, so whatever you play hits it at the same level. Then a feedback loop rings at two resonant modes, like a speaker breaking up. The mode your playing feeds most wins and whines. The loop ducks under each hit and swells back as it fades. When it runs away, it chokes itself and lets go. A wavefolder and a torn speaker cone come after it. The lows you put in come back clean underneath.</p>
 <ul class="tight"><li><b>TONE</b> tunes the whine, from 104 to 860 Hz. It sweeps like a resonant filter.</li>
 <li><b>DRIVE</b> turns up the feedback and the resonance.</li>
 <li>About a second after you stop playing, WHINE goes quiet.</li></ul>
@@ -137,6 +137,8 @@ def page():
 <li>On the master it works in stereo, each side through its own Woof.</li>
 <li>DRIVE changes the grit, not the level, except on RUFF. Set the output with LEVEL.</li>
 <li>BYPASS isn't saved: a sound always loads with Woof on.</li>
+<li>While BYPASS is on, Woof does no work at all. Pushing it again starts Woof fresh, fading in from your dry sound.</li>
+<li>When nothing plays, Woof rests: about a second after the last sound dies away it does almost no work, until you play, turn a knob or push BYPASS.</li>
 <li>If the OP-1 ever runs short of time for Woof, it passes your sound through and lights BYPASS rather than stopping.</li></ul></section>"""
     body = f"""
 <h3 id="woof" class="engine">Woof</h3>

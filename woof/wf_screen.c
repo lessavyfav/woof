@@ -56,7 +56,11 @@ static const int16_t COL_X[4] = { 14, 99, 183, 268 };   /* the encoder columns, 
  * first use, its string is set only when it changes; the font draws lowercase codes as capitals, so strings are folded
  * to lowercase. A column's name and value keep their colour on both rows, so one slot each serves both. Host builds
  * (the preview) log them instead. */
-enum { S_TITLE, S_BYP, S_BYP_D, S_LT, S_PUSH, S_NAME0, S_VAL0 = S_NAME0 + 4, S_OFF = S_VAL0 + 4, NSLOTS };
+enum { S_TITLE, S_BYP, S_BYP_D, S_LT, S_PUSH, S_NAME0, S_VAL0 = S_NAME0 + 4, S_OFF = S_VAL0 + 4,
+#ifdef WF_CPU
+    S_CPU,
+#endif
+    NSLOTS };
 #ifdef OP1_HOST
 void host_text(int x, int y, int size, int align, const char *s, const uint8_t *c);
 #else
@@ -85,6 +89,29 @@ static void ntext(void *r, int slot, int x, int y, int size, int align, const ch
 static int32_t s_scale, s_xoff;                         /* the running panel: units x scale = device px (Q10) */
 static int px_of(int32_t xq10) { return (int)((xq10 * s_scale / 1024 + s_xoff) >> 10); }
 static int32_t ux(int px) { return sq_unit((int32_t)px << 10, 1); }
+/* sq_unit without its division (0.17, the speed pass: the waveform's bars took three a bar, hundreds a frame): the
+ * running panel's whole and half device px back to units, per axis, from tables made when the panel's scale changes;
+ * lx_t: a column's left edge as sq_vbar snaps it (sq_snap of ux). Anything else falls back to sq_unit */
+#define UX_N 880                                        /* half px: x 0 .. 440, y 0 .. 220 */
+#define UY_N 440
+static int32_t ux_t[UX_N], uy_t[UY_N], lx_t[UX_N / 2], t_scale = -1, t_xoff;
+static void unit_tables(void)
+{
+    if (s_scale == t_scale && s_xoff == t_xoff) return;
+    t_scale = s_scale; t_xoff = s_xoff;
+    for (int i = 0; i < UX_N; i++) ux_t[i] = sq_unit((int32_t)i << 9, 1);
+    for (int i = 0; i < UY_N; i++) uy_t[i] = sq_unit((int32_t)i << 9, 0);
+    for (int i = 0; i < UX_N / 2; i++) lx_t[i] = sq_snap(ux(i), 0, 1);
+}
+static int32_t UX(int32_t p) { const uint32_t i = (uint32_t)p >> 9; return !(p & 511) && i < UX_N ? ux_t[i] : sq_unit(p, 1); }
+static int32_t UY(int32_t p) { const uint32_t i = (uint32_t)p >> 9; return !(p & 511) && i < UY_N ? uy_t[i] : sq_unit(p, 0); }
+static int32_t LX(int px) { return px >= 0 && px < UX_N / 2 ? lx_t[px] : sq_snap(ux(px), 0, 1); }
+/* sq_vbar's drawing of a bar already snapped (l < rr, t < b: Q10 device px), with the tables */
+static void vbar_px(void *r, int32_t l, int32_t rr, int32_t t, int32_t b, const uint8_t *c)
+{
+    if (rr - l > b - t) { const int32_t k = UY((t + b) >> 1); sq_rline(r, UX(l), k, UX(rr), k, b - t, c); }
+    else { const int32_t k = UX((l + rr) >> 1); sq_rline(r, k, UY(t), k, UY(b), rr - l, c); }
+}
 
 /* a thin box with cut corners (1 px lines), as Sketch+'s label box */
 static void box(void *r, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t k, const uint8_t *c)
@@ -149,6 +176,10 @@ static int clip1(int32_t p, int32_t q, int32_t *t0, int32_t *t1)    /* Liang-Bar
 static void dog_line(void *r, int32_t x0, int32_t y0, int32_t x1, int32_t y1, const uint8_t *c)
 {
     if ((x0 > dog_cx1 && x1 > dog_cx1) || (y0 > DOG_CY1 && y1 > DOG_CY1) || (x0 < 0 && x1 < 0) || (y0 < DOG_CY0 && y1 < DOG_CY0)) return;
+    if (x0 >= 0 && x1 >= 0 && x0 <= dog_cx1 && x1 <= dog_cx1 && y0 >= DOG_CY0 && y1 >= DOG_CY0 && y0 <= DOG_CY1 && y1 <= DOG_CY1) {
+        sq_rline(r, x0 << 6, y0 << 6, x1 << 6, y1 << 6, 1024, c);   /* inside: clipping would leave it as it is, so skip */
+        return;                                         /* its four divisions (0.17) */
+    }
     const int32_t dx = x1 - x0, dy = y1 - y0;
     int32_t t0 = 0, t1 = 65536;
     if (!clip1(-dx, x0, &t0, &t1) || !clip1(dx, dog_cx1 - x0, &t0, &t1) ||
@@ -268,17 +299,44 @@ static void scope(void *r, int still)                   /* still: the effect is 
     if (s_pk < 1024) s_pk = 1024;
     const int32_t yc = OP1_Q10(SYC), h = OP1_Q10(SYH);
     const int p0 = px_of(OP1_Q10(SX0)), p1 = px_of(OP1_Q10(SX1)), wide = op1_gfx_heavy() ? 2 : 1;   /* a slow frame: 2 px */
+    /* 0.17 (the speed pass), the same pixels with fewer calls: each column's bars snapped here as sq_vbar snaps them;
+     * the input's bar left out where the output's covers it (drawn over it, it was never seen); neighbouring columns
+     * with the same bar drawn as one; all the input's bars first, then the output's (columns don't overlap, so only
+     * the order within a column counts); no division a column (the sample index steps, the units from tables) */
+    static int32_t ob[(UX_N / 2) * 2];                  /* the output's runs, held back: left, right, top, bottom */
+    int no = 0, lo_l = 0, lo_r = 0, lo_t = 0, lo_b = -1, bo_l = 0, bo_r = 0, bo_t = 0, bo_b = -1;
+    const int D = p1 > p0 ? p1 - p0 : 1, dq = wide * NSHOW / D, dr = wide * NSHOW % D;
+    int jq = 0, jr = 0;
     for (int px = p0; px < p1; px += wide) {
-        const int j = t0 + (px - p0) * NSHOW / (p1 - p0);
+        const int j = t0 + jq;
+        jq += dq; jr += dr; if (jr >= D) { jr -= D; jq++; }
         int32_t a = s_in[j] * h / s_pk, b = s_out[j] * h / s_pk;
         if (a > h) a = h;
         if (a < -h) a = -h;
         if (b > h) b = h;
         if (b < -h) b = -h;
-        const int32_t x0 = ux(px), x1 = ux(px + wide);
-        sq_vbar(r, x0, yc - (a > 0 ? a : 0), x1, yc - (a < 0 ? a : 0), C_LEAK);
-        sq_vbar(r, x0, yc - (b > 0 ? b : 0), x1, yc - (b < 0 ? b : 0), C_BLUE);
+        int32_t l = LX(px), rr = LX(px + wide), k;
+        if (l > rr) { k = l; l = rr; rr = k; }
+        if (rr == l) rr += 1024;
+        int32_t at = sq_snap(yc - (a > 0 ? a : 0), 0, 0), ab = sq_snap(yc - (a < 0 ? a : 0), 0, 0);
+        int32_t bt = sq_snap(yc - (b > 0 ? b : 0), 0, 0), bb = sq_snap(yc - (b < 0 ? b : 0), 0, 0);
+        if (ab == at) ab += 1024;
+        if (bb == bt) bb += 1024;
+        if (bt <= at && ab <= bb) {                     /* the input's bar hidden */
+            if (lo_b >= 0) vbar_px(r, lo_l, lo_r, lo_t, lo_b, C_LEAK);
+            lo_b = -1;
+        } else if (lo_b >= 0 && lo_t == at && lo_b == ab && lo_r == l) lo_r = rr;
+        else { if (lo_b >= 0) vbar_px(r, lo_l, lo_r, lo_t, lo_b, C_LEAK); lo_l = l; lo_r = rr; lo_t = at; lo_b = ab; }
+        if (bo_b >= 0 && bo_t == bt && bo_b == bb && bo_r == l) bo_r = rr;
+        else {
+            if (bo_b >= 0) { ob[no++] = bo_l; ob[no++] = bo_r; ob[no++] = bo_t; ob[no++] = bo_b; }
+            bo_l = l; bo_r = rr; bo_t = bt; bo_b = bb;
+        }
+        if (no > (int)(sizeof ob / sizeof *ob) - 4) break;   /* (can't: a run a column at most) */
     }
+    if (lo_b >= 0) vbar_px(r, lo_l, lo_r, lo_t, lo_b, C_LEAK);
+    for (int i = 0; i < no; i += 4) vbar_px(r, ob[i], ob[i + 1], ob[i + 2], ob[i + 3], C_BLUE);
+    if (bo_b >= 0) vbar_px(r, bo_l, bo_r, bo_t, bo_b, C_BLUE);
 }
 
 static char *pct(char *p, int32_t q) { p = sq_num(p, (uint32_t)((q * 100 + 16383) >> 15), 1); return sq_cat(p, "%"); }
@@ -305,7 +363,7 @@ static void level_text(char *v, int i)
 static void screen_init(void *scr)
 {
     (void)scr;
-    const op1_fx_t *fx = &FX_woof.mono;
+    const op1_fx_t *fx = &WF_FX_SYM.mono;
     op1_fx_shift(fx, 0, WF_LOWCUTS);                    /* Shift + blue: LOW CUT, word 5, 12 steps */
     op1_fx_shift(fx, 1, WF_HIGHCUTS);                   /* Shift + green: HIGH CUT, word 6, 12 steps */
     op1_fx_shift(fx, 2, WF_COMP_N);                     /* Shift + white: COMP 0..100 %, word 7 bits 0..6 */
@@ -433,11 +491,14 @@ static int latch_frame(int pos, int16_t *w)              /* -> 1 when it moved a
 
 static uint32_t last_blocks;
 static unsigned idle;
+/* (0.21 had a third number, a frame's cycles, the least of 32 frames; dropped at 0.22: on the OP-1 every frame is
+ * longer than an audio block, so the audio's cycles always counted too (Tim's photo: "S1452") */
 static void screen_update(void *scr, int dt)
 {
     op1_screen_draw(scr, dt);
     void *r = op1_raster();
     s_scale = op1_dev_scale(); s_xoff = op1_dev_xoff();
+    unit_tables();
     const int pos = op1_fx_screen_pos() % 3;
     int16_t *w = (int16_t *)op1_fx_knobs(pos);
     if (pos == OP1_FX_MASTER) mem_sync(w);
@@ -450,6 +511,23 @@ static void screen_update(void *scr, int dt)
     const int model = wf_step(kn[0], WF_MODELS);
 
     ntext(r, S_TITLE, 8, 5, 12, 0, "woof", C_WHITE);
+#ifdef WF_CPU
+#ifdef WF_PROBE
+    {   char t[24]; char *p = sq_num(t, (wf_cpu_avg + 500) / 1000, 1);   /* (0.23) the probe: "121k 139k fold", the last
+                                                                          * ~0.4 s's average and peak, then the variant
+                                                                          * (COMP's tens); twice: "w80k", its warm pass */
+        p = sq_cat(p, "k "); p = sq_num(p, (wf_cpu_now + 500) / 1000, 1); p = sq_cat(p, "k ");
+        {   static const char *const pv_name[11] = { "full", "full", "fold", "diode", "2mode", "1res", "lite", "w", "combo", "full", "full" };   /* (0.24) combo: fold + 2mode */
+            const int v = wf_comp_of(w[7]) / 10;
+            p = sq_cat(p, pv_name[v]);
+            if (v == 7) { p = sq_num(p, (wf_cpu_warm + 500) / 1000, 1); sq_cat(p, "k"); } }
+#else
+    {   char t[24]; char *p = sq_num(t, (wf_cpu_now + 500) / 1000, 1);   /* the timing build: "118k 120k", the last ~0.4 s
+                                                                          * and the peak since the setting changed */
+        p = sq_cat(p, "k "); p = sq_num(p, (wf_cpu_max + 500) / 1000, 1); p = sq_cat(p, "k");
+#endif
+        ntext(r, S_CPU, 60, 6, 11, 0, t, C_WHITE); }
+#endif
     {   const int byp = op1_fx_page[pos][3] != 0 || wf_st.too_slow[pos][model];   /* or passed through: too slow (0.12, 0.14) */
         ntext(r, S_BYP, 191, 6, 11, 0, byp ? "bypass" : "", C_ORANGE);
         ntext(r, S_BYP_D, 191, 6, 11, 0, byp ? "" : "bypass", D_ORANGE);
@@ -494,4 +572,4 @@ static void screen_update(void *scr, int dt)
 }
 #pragma GCC pop_options
 
-const op1_screen_t SCREEN_woof = { screen_init, screen_update };
+const op1_screen_t WF_SCREEN_SYM = { screen_init, screen_update };

@@ -36,7 +36,16 @@ typedef struct {
 #define WF_ENV_REL 31831                 /* in_env x this >> 15 a block: falls 1/e in 50 ms (0.7 .. 0.10: 100;
                                          * Tim at 0.11: some chatter is fine, less smoothing) */
 extern wf_fx wf_st;
-extern const op1_fx_stereo_t FX_woof;
+#define WF_FX_SYM FX_woof
+#define WF_SCREEN_SYM SCREEN_woof
+#ifdef WF_CPU                            /* the timing build (woofcpu/): Woof's own id and symbols (Tim: hundekraft treats it as a
+                                         * version of woof), the cycles for the screen */
+extern volatile uint32_t wf_cpu_now, wf_cpu_max;
+#ifdef WF_PROBE
+extern volatile uint32_t wf_cpu_avg, wf_cpu_warm;
+#endif
+#endif
+extern const op1_fx_stereo_t WF_FX_SYM;
 
 /* the words, as render and the screen read them */
 static inline int wf_step(int32_t w, int n) { if (w < 0) w = 0; int i = (int)((w * n) >> 15); return i >= n ? n - 1 : i; }

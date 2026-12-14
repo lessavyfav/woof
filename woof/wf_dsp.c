@@ -38,11 +38,22 @@ extern void wf_mq_bad(int32_t b);
 #else
 #define MQ_CHECK(b) ((void)0)
 #endif
+/* (0.19) a x b of two 16-bit values in one 16 x 16 multiply: on the Blackfin written out, since GCC, seeing a >> 16 fit,
+ * dropped the casts and made mq15's high half a 32-bit multiply (3 cycles, 49 of them in WHINE's loop; Chop And
+ * Punch's mul16). The same product to the bit: (IS) is the signed integer 16 x 16 GCC itself uses for the low half */
+static inline __attribute__((always_inline)) int32_t mul16(int32_t a, int32_t b)
+{
+#if defined(__bfin__) && !defined(OP1_HOST) && !defined(WF_MQ_C)
+    int32_t r; __asm__("%0 = %1.L * %2.L (IS);" : "=d"(r) : "d"(a), "d"(b)); return r;
+#else
+    return (int32_t)(int16_t)a * (int16_t)b;
+#endif
+}
 static inline int32_t mq15(int32_t a, int32_t b)
 {
     MQ_CHECK(b);
     const int32_t hi = a >> 15;
-    const int32_t h = (int32_t)(int16_t)(hi >> 1) * (int16_t)b, l = (int32_t)(int16_t)(a & 0x7fff) * (int16_t)b;
+    const int32_t h = mul16(hi >> 1, b), l = (int32_t)(int16_t)(a & 0x7fff) * (int16_t)b;
     return h * 2 + (-(hi & 1) & b) + (l >> 15);
 }
 #endif
@@ -57,51 +68,72 @@ static inline int32_t svf(int32_t *lp, int32_t *bp, int32_t x, int32_t f, int32_
 }
 
 /* the curve's antiderivative at v (Q12): a straight line past +-WF_T, except FOLD, which repeats (every 4 knees) */
-static inline int32_t Fv(int c, int32_t v)
+/* (0.24) the _t forms take the tables (f, F, the reciprocal) as pointers: WHINE's may be its copy in L1 (wf_tabs) */
+static inline __attribute__((always_inline)) int32_t Fv_t(int c, int32_t v, const int16_t *f, const int32_t *F)
 {
-    const int32_t *F = wf_F[c];
     if (c == C_FOLD) v = ((v + WF_T) & (2 * WF_T - 1)) - WF_T;
     /* past the table, a line: (v - T) * f, exactly (mq15 splits the product: FUZZ's +54 dB takes v to ~8M), x 16 for Q16 */
-    else if (v >= WF_T) return F[WF_N] + (mq15(v - WF_T, wf_f[c][WF_N]) << 4);
-    else if (v <= -WF_T) return F[0] + (mq15(v + WF_T, wf_f[c][0]) << 4);
+    else if (v >= WF_T) return F[WF_N] + (mq15(v - WF_T, f[WF_N]) << 4);
+    else if (v <= -WF_T) return F[0] + (mq15(v + WF_T, f[0]) << 4);
     const int32_t u = v + WF_T, i = u >> WF_SHIFT, fr = u & ((1 << WF_SHIFT) - 1);
     return F[i] + (((F[i + 1] - F[i]) * fr) >> WF_SHIFT);
 }
-static inline int32_t fv(int c, int32_t v)          /* the curve itself, Q15 */
+static inline __attribute__((always_inline)) int32_t Fv(int c, int32_t v) { return Fv_t(c, v, wf_f[c], wf_F[c]); }
+static inline __attribute__((always_inline)) int32_t fv_t(int c, int32_t v, const int16_t *f)   /* the curve itself, Q15 */
 {
-    const int16_t *f = wf_f[c];
     if (c == C_FOLD) v = ((v + WF_T) & (2 * WF_T - 1)) - WF_T;
     else if (v >= WF_T) return f[WF_N];
     else if (v <= -WF_T) return f[0];
     const int32_t u = v + WF_T, i = u >> WF_SHIFT, fr = u & ((1 << WF_SHIFT) - 1);
     return f[i] + (((f[i + 1] - f[i]) * fr) >> WF_SHIFT);
 }
+static inline __attribute__((always_inline, unused)) int32_t fv(int c, int32_t v) { return fv_t(c, v, wf_f[c]); }
 /* leading zeros of a positive x (0 < x < 2^31): the Blackfin's SIGNBITS counts the redundant sign bits, one fewer */
 static inline int clz32(int32_t x) { return __builtin_clrsb(x) + 1; }
 /* first-order ADAA: the average of f between the last input and this one, (F(v) - F(v')) / (v - v'), as a product with
  * a reciprocal from a table (both normalised by the same shift so they fit 16 bits); f at the midpoint when they're
  * too close to divide. FOLD's F repeats, so the wrapped difference is exact however far v moved. */
-static inline int32_t shape(int c, int32_t v, wf_adaa *s)
+static inline __attribute__((always_inline)) int32_t shape_t(int c, int32_t v, wf_adaa *s, const int16_t *tf, const int32_t *tF,
+                                                               const int32_t *rc)
 {
 #ifdef WF_NO_ADAA                                        /* test/alias.c's comparison: the bare curve */
-    s->vp = v; return fv(c, v);
+    s->vp = v; return fv_t(c, v, tf);
 #endif
-    const int32_t F = Fv(c, v);
+    const int32_t F = Fv_t(c, v, tf, tF);
     int32_t dv = v - s->vp, dF = F - s->Fp, y;
-    if (dv > -32 && dv < 32) y = fv(c, (v + s->vp) >> 1);
+    if (dv > -32 && dv < 32) y = fv_t(c, (v + s->vp) >> 1, tf);
     else {
         const int neg = dv < 0; const uint32_t a = (uint32_t)(neg ? -dv : dv);
         const int sh = clz32((int32_t)a) - 17;                    /* a << sh in [2^14, 2^15) */
         int32_t an, fn;
         if (sh >= 0) { an = (int32_t)(a << sh); fn = dF << sh; } else { an = (int32_t)(a >> -sh); fn = dF >> -sh; }
         const int32_t j = an - 16384, i = j >> 6, fr = j & 63;
-        const int32_t r = wf_recip[i] - (((wf_recip[i] - wf_recip[i + 1]) * fr) >> 6);   /* 2^29 / an */
+        const int32_t r = rc[i] - (((rc[i] - rc[i + 1]) * fr) >> 6);   /* 2^29 / an */
         fn = clampi(fn, -640000, 640000);               /* F is Q16 over v's Q12: fn ~ 16 x f x an */
         y = ((fn >> 2) * (r >> 4)) >> 12;                /* fn * 2^11 / an: the average of f, Q15 */
         if (neg) y = -y;
     }
     s->vp = v; s->Fp = F;
     return clampi(y, -40000, 40000);
+}
+static inline __attribute__((always_inline)) int32_t shape(int c, int32_t v, wf_adaa *s) { return shape_t(c, v, s, wf_f[c], wf_F[c], wf_recip); }
+
+/* (0.24) WHINE's per-sample tables, copied into a track's L1 claim after the state (woof.c claim): reads there are one
+ * cycle, never a cold SDRAM line. The same numbers, so the sound is the same to the bit */
+_Static_assert(WF_N + 1 == WF_TAB_N, "wf_tab's size");
+const wf_tab *wf_tabs;
+uint32_t wf_tab_tag(void) { return (uint32_t)(uintptr_t)wf_recip ^ 0x57484E45u; }   /* "WHNE", this load's */
+void wf_tab_fill(wf_tab *t)                              /* (through volatile: a plain copy loop becomes a memcpy call) */
+{
+    volatile int16_t *const d = t->fd, *const f = t->ff;
+#ifdef WF_WHINE_ADAA_FOLD
+    volatile int32_t *const F = t->Ff, *const r = t->rc;
+    for (int i = 0; i < WF_TAB_N; i++) { d[i] = wf_f[C_DIODE][i]; f[i] = wf_f[C_FOLD][i]; F[i] = wf_F[C_FOLD][i]; }
+    for (int i = 0; i < 257; i++) r[i] = wf_recip[i];
+#else
+    for (int i = 0; i < WF_TAB_N; i++) { d[i] = wf_f[C_DIODE][i]; f[i] = wf_f[C_FOLD][i]; }
+#endif
+    *(volatile uint32_t *)&t->tag = wf_tab_tag();
 }
 
 void wf_init(wf_state *s)
@@ -151,7 +183,9 @@ static void wf_set(wf_state *s, const wf_params *p)
     s->bite_o = (int16_t)(15 << nb);
     const int c = clampi(p->comp, 0, 100);                                           /* the comp's line, Q8 dB */
     s->comp_thr = -c * 77;                                                           /* 0 .. -30 dB */
-    s->comp_slope = 256 - 256 * 526 / (526 + c * c);                                 /* 1 - 1 / ratio: ratio 1, 2.2 at 25, 5.8 at 50, 20 at 100 */
+    static int cs_c = -1; static int32_t cs_v;                                       /* (0.18) remembered: a division only when COMP moves */
+    if (c != cs_c) { cs_c = c; cs_v = 256 - 256 * 526 / (526 + c * c); }             /* 1 - 1 / ratio: ratio 1, 2.2 at 25, 5.8 at 50, 20 at 100 */
+    s->comp_slope = cs_v;
     s->comp_make = (-s->comp_thr * s->comp_slope * 3) >> 10;                         /* three quarters of the reduction back */
     s->out_q12 = wf_db[clampi(p->out, 0, WF_OUT_STEPS - 1)];
 }
@@ -181,30 +215,57 @@ static int32_t level_db(int32_t peak)                    /* 20 log10(peak / 3276
 #define WHINE_DELAY 4                                     /* 0.09 ms at 1x */
 #endif
 static const int16_t whine_g[3] = { 32767, 22938, 16384 };   /* the modes' levels: 1, 0.7, 0.5 */
-static inline int32_t whine(wf_state *s, int32_t v, const int32_t *f, int32_t fbc, int32_t fg, int32_t q, const int32_t *qg)
+/* pv: the probe build's variant (WF_PROBE, woofprobe/: COMP picks it, for timing on the OP-1), 0 everywhere else: a
+ * constant, so the normal build's code is as before. 2 the fold without ADAA, 3 the diode stage without, 4 the loop with
+ * 2 modes, 5 TONE's resonance with 1 filter, 6 all four ("WHINE lite"); none of them is in a release */
+#ifdef WF_WHINE_ADAA_FOLD                               /* up to 0.24: the fold with ADAA */
+#define PV_BARE_FOLD(pv) ((pv) == 2 || (pv) == 6 || (pv) == 8)   /* (0.24) 8: the fold bare and 2 modes, 1res not */
+#else                                                   /* (0.25; Tim on the 0.24 probe's combo: "I'm cool with the sound")
+                                                         * the bare fold, ~6-8k a block less */
+#define PV_BARE_FOLD(pv) ((void)(pv), 1)
+#endif
+#ifdef WF_WHINE_ADAA_DIODE                              /* up to 0.23: the loop's diode stage with ADAA */
+#define PV_BARE_DIODE(pv) ((pv) == 3 || (pv) == 6)
+#else                                                   /* (0.24; Tim on the probe's variant: "diode sounds good") the bare
+                                                         * curve: ~6k a block less on the OP-1, a little more aliasing */
+#define PV_BARE_DIODE(pv) ((void)(pv), 1)
+#endif
+#ifdef WF_WHINE_3MODES                                  /* up to 0.24: the loop's three modes */
+#define PV_MODES(pv) ((pv) == 4 || (pv) == 6 || (pv) == 8 ? 2 : 3)
+#else                                                   /* (0.25, the combo with the fold) the 2 lowest, TONE's and ~2.4x */
+#define PV_MODES(pv) ((void)(pv), 2)
+#endif
+#define PV_ONE_RES(pv) ((pv) == 5 || (pv) == 6)
+/* (0.19) always inlined: GCC had kept it a function, called once a sample, so WHINE's was the one sample loop
+ * without a hardware loop (LSETUP), and paid a call, its saves and spills every sample */
+static inline __attribute__((always_inline)) int32_t whine(wf_state *s, int32_t v, const int32_t *f, int32_t fbc, int32_t fg, int32_t q, const int32_t *qg, const int pv,
+                                                             const int16_t *td, const int16_t *tf, const int32_t *tF, const int32_t *tr)
 {
     const int32_t tap = s->ring[(s->ri - WHINE_DELAY) & 511];
     int32_t bp = 0;
     /* Q 5 .. 10 with DRIVE (7.2 at 75 %), unity peaks: each mode times q and its level, as one factor per block (qg,
      * 0.12: one multiply a mode, where two in a row took a step more; the same to its last bit or so) */
-    for (int k = 0; k < 3; k++) bp += mq15(svf(&s->fbl[k], &s->fbb[k], tap, f[k], q), qg[k]);
+    for (int k = 0; k < PV_MODES(pv); k++) bp += mq15(svf(&s->fbl[k], &s->fbb[k], tap, f[k], q), qg[k]);
     { const int32_t a = bp < 0 ? -bp : bp; if (a > s->fb_peak) s->fb_peak = a; }
-    const int32_t y = shape(C_DIODE, v + mq15(clampi(bp, -32767, 32767), fbc), &s->a2);
+    const int32_t y = PV_BARE_DIODE(pv) ? fv_t(C_DIODE, v + mq15(clampi(bp, -32767, 32767), fbc), td)
+                                        : shape(C_DIODE, v + mq15(clampi(bp, -32767, 32767), fbc), &s->a2);
     s->ring[s->ri] = (int16_t)clampi(y, -32767, 32767); s->ri = (s->ri + 1) & 511;
-    return shape(C_FOLD, mq15(y, fg), &s->a1);
+    return PV_BARE_FOLD(pv) ? fv_t(C_FOLD, mq15(y, fg), tf) : shape_t(C_FOLD, mq15(y, fg), &s->a1, tf, tF, tr);
 }
 
 /* the per-sample loop, a copy for each model (0.12: m a constant, so every "which model" test folds away and each
  * model's loop keeps only its own work; Tim: squeeze every OP-1 plugin for efficiency) */
-typedef struct { int32_t t, gq, g1q, c_old, c_new, ge_old, ge_new, fb_old, fb_new, f_fb[3], f_res[2], qg[3]; const int16_t *wr; int32_t byp_to; } wf_blk;
+typedef struct { int32_t t, gq, g1q, c_old, c_new, ge_old, ge_new, fb_old, fb_new, f_fb[3], f_res[2], qg[3]; const int16_t *wr; int32_t byp_to;
+                 const int16_t *td, *tf; const int32_t *tF, *tr; } wf_blk;   /* (0.24) WHINE's tables: wf_tabs or the code's */
 static inline __attribute__((always_inline)) int32_t wf_loop(wf_state *s, const wf_blk *bk, const int m, int16_t *buf,
-                                                              const int16_t *model_in, int32_t *wet_out, const int32_t *wet_in)
+                                                              const int16_t *model_in, int32_t *wet_out, const int32_t *wet_in, const int pv)
 {
     const int c = curve_of[m];
     const int32_t t = bk->t, gq = bk->gq, g1q = bk->g1q, c_old = bk->c_old, c_new = bk->c_new, ge_old = bk->ge_old, ge_new = bk->ge_new,
                   fb_old = bk->fb_old, fb_new = bk->fb_new, byp_to = bk->byp_to;
     const int32_t *f_fb = bk->f_fb, *f_res = bk->f_res;
     const int16_t *wr = bk->wr;
+    const int16_t *const td = bk->td, *const tf = bk->tf; const int32_t *const tF = bk->tF, *const tr = bk->tr;
     int32_t peak = 0;
     for (int n = 0; n < WF_BLOCK; n++) {
         const int32_t x = buf[n];
@@ -270,7 +331,7 @@ static inline __attribute__((always_inline)) int32_t wf_loop(wf_state *s, const 
             const int32_t xd = s->wd[s->wdi + 1];
             s->wdi = (s->wdi + 1) & 15;
             const int32_t fbc = fb_old + (((fb_new - fb_old) * n) >> 6), fg = s->gain_q8 << 4;
-            y = whine(s, (xd * ge) >> 7, f_fb, fbc, fg, wr[0], bk->qg);
+            y = whine(s, (xd * ge) >> 7, f_fb, fbc, fg, wr[0], bk->qg, pv, td, tf, tF, tr);
         } else {
 #endif
         /* up to 2x */
@@ -286,7 +347,7 @@ static inline __attribute__((always_inline)) int32_t wf_loop(wf_state *s, const 
         else if (m == WF_M_WHINE) {
             const int32_t fbc = fb_old + (((fb_new - fb_old) * n) >> 6);
             const int32_t fg = s->gain_q8 << 4;          /* DRIVE: how far past the first fold, 1.2 .. 6 knees */
-            ya = whine(s, (ua * ge) >> 7, f_fb, fbc, fg, wr[0], bk->qg); yb = whine(s, (ub * ge) >> 7, f_fb, fbc, fg, wr[0], bk->qg);
+            ya = whine(s, (ua * ge) >> 7, f_fb, fbc, fg, wr[0], bk->qg, pv, td, tf, tF, tr); yb = whine(s, (ub * ge) >> 7, f_fb, fbc, fg, wr[0], bk->qg, pv, td, tf, tF, tr);
         } else {
             int32_t va, vb;
             if (m == WF_M_AMP) {                         /* stage 1, the coupling (160 Hz high-pass), stage 2 */
@@ -337,7 +398,7 @@ static inline __attribute__((always_inline)) int32_t wf_loop(wf_state *s, const 
             if (y < -24000) y = -24000 + ((y + 24000) >> 3);
             y -= lp1(&s->post_c, y, K(2));                                   /* the lopsided cone's DC */
             y += mq15(svf(&s->sv1_lp, &s->sv1_bp, y, f_res[0], wr[1]), wr[2]);   /* Q 2.5 .. 5.5, +2 .. +13 dB with DRIVE (Q 3.8, +8.5 at 75 %) */
-            y += mq15(svf(&s->sv2_lp, &s->sv2_bp, y, f_res[1], wr[1]), wr[3]);   /* 0.65 of that in dB */
+            if (!PV_ONE_RES(pv)) y += mq15(svf(&s->sv2_lp, &s->sv2_bp, y, f_res[1], wr[1]), wr[3]);   /* 0.65 of that in dB */
             y += mq15(y - lp1(&s->tone_lp, y, K(64)), 16384 + (t >> 1)); break; }
         default: break;
         }
@@ -371,6 +432,16 @@ static inline __attribute__((always_inline)) int32_t wf_loop(wf_state *s, const 
 /* model_in: the drive's input, if not buf's own (the master's one drive for both sides, 0.12); wet_out: the drive's
  * output, level matched, for the other side; wet_in: that, instead of running the drive here. The dry sound, the
  * WHINE's subs, MIX, the cuts, COMP, LEVEL and BYPASS are always this side's own. */
+#ifndef WF_NO_WGATE
+/* (0.22) WHINE's gate shut by this state's slow envelope and by the input's envelope it moves toward: then the slow
+ * envelope changes nothing a block does but itself (the loop's gain is 0 whatever it is), so woof.c's rest may leave it
+ * out, as for the other models (exact) */
+int wf_whine_shut(const wf_state *s)
+{
+    const int32_t a = level_db(clampi(s->env2 >> 8, 1, 32767)), b = level_db(clampi(s->env >> 8, 1, 32767));
+    return clampi(((a + (42 << 8)) * 10923) >> 10, 0, 32767) == 0 && clampi(((b + (42 << 8)) * 10923) >> 10, 0, 32767) == 0;
+}
+#endif
 void wf_render(wf_state *s, const wf_params *p, int16_t *buf) { wf_render_x(s, p, buf, 0, 0, 0); }
 void wf_render_x(wf_state *s, const wf_params *p, int16_t *buf, const int16_t *model_in, int32_t *wet_out, const int32_t *wet_in)
 {
@@ -402,6 +473,18 @@ void wf_render_x(wf_state *s, const wf_params *p, int16_t *buf, const int16_t *m
                                       &s->sv1_lp, &s->sv1_bp, &s->sv2_lp, &s->sv2_bp };
             for (int k = 0; k < 10; k++) *st[k] -= (*st[k] >> 3) + (*st[k] > 0) - (*st[k] < 0);
             s->sub1 -= (s->sub1 >> 3) + (s->sub1 > 0) - (s->sub1 < 0); s->sub2 -= (s->sub2 >> 3) + (s->sub2 > 0) - (s->sub2 < 0);
+#ifndef WF_NO_WGATE
+            /* (0.22) the soft gate's floor (Tim: "whine should maybe have a soft gate"): the gate above is the soft part
+             * (the loop's gain follows the slow envelope down from -30 dB to nothing at -42, ~0.4 s, and comes back at
+             * once with the sound); shut, its fade takes the loop's three modes and TONE's two resonances down 1/8 a
+             * block, but fixed point leaves them in a limit cycle of a few LSBs (~ -78 dBFS) for ever, so WHINE never
+             * came to rest. Once all ten are under 4 LSB they go to 0: the last of the tail, the sound above it as it was.
+             * The subs (the dry lows) aren't touched */
+            {   int32_t mx = 0;
+                for (int k = 0; k < 10; k++) { const int32_t v = *st[k] < 0 ? -*st[k] : *st[k]; if (v > mx) mx = v; }
+                if (mx < (4 << 8)) for (int k = 0; k < 10; k++) *st[k] = 0;
+            }
+#endif
         }
         const int32_t over = level_db(s->fb_peak) + (9 << 8), want = over > 0 ? -over * 3 : 0;   /* the music alone rarely gets there */
         s->pump_db += want < s->pump_db ? want - s->pump_db : (want - s->pump_db) >> 7;
@@ -422,18 +505,36 @@ void wf_render_x(wf_state *s, const wf_params *p, int16_t *buf, const int16_t *m
         f_res[0] = svq(iq + (8 << 8)); f_res[1] = svq(iq + (18 << 8));   /* the same first two, at 1x, for TONE's resonance */
     }
     wf_blk bk = { t, gq, g1q, c_old, c_new, ge_old, ge_new, fb_old, fb_new, { f_fb[0], f_fb[1], f_fb[2] }, { f_res[0], f_res[1] },
-                  { mq15(wr[0], whine_g[0]), mq15(wr[0], whine_g[1]), mq15(wr[0], whine_g[2]) }, wr, p->bypass ? 4096 : 0 };
+                  { mq15(wr[0], whine_g[0]), mq15(wr[0], whine_g[1]), mq15(wr[0], whine_g[2]) }, wr, p->bypass ? 4096 : 0,
+                  wf_tabs ? wf_tabs->fd : wf_f[C_DIODE], wf_tabs ? wf_tabs->ff : wf_f[C_FOLD],
+#ifdef WF_WHINE_ADAA_FOLD
+                  wf_tabs ? wf_tabs->Ff : wf_F[C_FOLD], wf_tabs ? wf_tabs->rc : wf_recip };
+#else
+                  wf_F[C_FOLD], wf_recip };                 /* (0.25) not read: the fold is bare */
+#endif
     switch (m) {
-    case 0: peak = wf_loop(s, &bk, 0, buf, model_in, wet_out, wet_in); break;
-    case 1: peak = wf_loop(s, &bk, 1, buf, model_in, wet_out, wet_in); break;
-    case 2: peak = wf_loop(s, &bk, 2, buf, model_in, wet_out, wet_in); break;
-    case 3: peak = wf_loop(s, &bk, 3, buf, model_in, wet_out, wet_in); break;
-    case 4: peak = wf_loop(s, &bk, 4, buf, model_in, wet_out, wet_in); break;
-    case 5: peak = wf_loop(s, &bk, 5, buf, model_in, wet_out, wet_in); break;
-    default: peak = wf_loop(s, &bk, 6, buf, model_in, wet_out, wet_in); break;
+    case 0: peak = wf_loop(s, &bk, 0, buf, model_in, wet_out, wet_in, 0); break;
+    case 1: peak = wf_loop(s, &bk, 1, buf, model_in, wet_out, wet_in, 0); break;
+    case 2: peak = wf_loop(s, &bk, 2, buf, model_in, wet_out, wet_in, 0); break;
+    case 3: peak = wf_loop(s, &bk, 3, buf, model_in, wet_out, wet_in, 0); break;
+    case 4: peak = wf_loop(s, &bk, 4, buf, model_in, wet_out, wet_in, 0); break;
+#ifdef WF_PROBE
+    case 5: switch (p->probe) {
+        case 2: peak = wf_loop(s, &bk, 5, buf, model_in, wet_out, wet_in, 2); break;
+        case 3: peak = wf_loop(s, &bk, 5, buf, model_in, wet_out, wet_in, 3); break;
+        case 4: peak = wf_loop(s, &bk, 5, buf, model_in, wet_out, wet_in, 4); break;
+        case 5: peak = wf_loop(s, &bk, 5, buf, model_in, wet_out, wet_in, 5); break;
+        case 6: peak = wf_loop(s, &bk, 5, buf, model_in, wet_out, wet_in, 6); break;
+        case 8: peak = wf_loop(s, &bk, 5, buf, model_in, wet_out, wet_in, 8); break;   /* (0.24) "combo": fold + 2mode */
+        default: peak = wf_loop(s, &bk, 5, buf, model_in, wet_out, wet_in, 0); break;
+        } break;
+#else
+    case 5: peak = wf_loop(s, &bk, 5, buf, model_in, wet_out, wet_in, 0); break;
+#endif
+    default: peak = wf_loop(s, &bk, 6, buf, model_in, wet_out, wet_in, 0); break;
     }
     s->cgain_q12 = c_new; s->whine_ge = ge_new; s->fb_c = fb_new;
     {   const int32_t l = level_db(peak);                /* attack in a couple of blocks, release ~90 ms */
         s->cenv_db += l > s->cenv_db ? (l - s->cenv_db) >> 1 : (l - s->cenv_db) >> 6; }
-    {   const int32_t e = s->env; s->env2 = e > s->env2 ? e : s->env2 + ((e - s->env2) >> 8); }   /* the slow envelope: ~0.4 s down */
+    wf_env2_step(s);                                     /* the slow envelope: ~0.4 s down */
 }
